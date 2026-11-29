@@ -240,6 +240,12 @@
               <td><span class="version-current">当前线上</span></td>
             </tr>
             <tr>
+              <td>v4.0.70</td>
+              <td>2026-11-29</td>
+              <td><code>e053bff6</code></td>
+              <td><span class="version-history">历史版本（规模三列口径修正：评分切换备份优先 + 视图刷新不被慢任务拖累）</span></td>
+            </tr>
+            <tr>
               <td>v4.0.69</td>
               <td>2026-11-28</td>
               <td><code>2fb9d9cc</code></td>
@@ -1708,7 +1714,8 @@
           <tr><td>㉑</td><td>电影评分 Top1万</td><td>TMDB Discover API</td><td><code>fetch_tmdb_top_movies.py</code></td><td>仅周日执行，staging → 校验 → 单事务切换</td></tr>
         </tbody>
       </table>
-      <p class="api-note">①②⑤⑨⑪⑬㉑ 为覆盖型写入，全部走 staging → 校验 → 生产三段式；⑥⑦⑧⑭ 为 append-only 历史记录表（主键幂等、不覆盖生产），故无需 staging。周/月/季任务由日期门控（monday / monthly / quarterly / sunday gate）通过 <code>skip_run</code> 判定，非执行日跳过写库步骤但 job 仍成功，串行链不中断。所有任务共用 <code>SUPABASE_MGMT_TOKEN</code> 写库，数据口径与抓取范围均未因统一调度改变。</p>
+      <p class="api-note">①②⑤⑨⑪⑬㉑ 为覆盖型写入，全部走 staging → 校验 → 生产三段式；⑥⑦⑧⑭ 为 append-only 历史记录表（主键幂等、不覆盖生产），故无需 staging。</p>
+      <p class="api-note"><strong>每日化改造（v4.0.71，2026-11-29）：</strong>原周更/月更/季更任务由 4 个日期门控（monday / monthly / quarterly / sunday gate）按周一月一季初放行，现全部改为<strong>每日抓取</strong>（门控恒 <code>run=true</code>），把写库压力摊到每天，避免集中在同一天冲击免费实例。业务日期语义保持不变：定投仍记本周一（主键 <code>(index_code, trade_date)</code> 幂等跳过）、PK 仍按周/月期次、规模回刷 <code>--resume</code> 已抓的跳过，数据口径不变。投资风格改为每日增量补漏（<code>--only-missing</code>，只抓尚无风格的基金），不再每晚全量抓 1.5 万只。实战依据：2026-11-29 夜间 run 中投资风格全量抓 11516 只仅耗 40.5 分钟（每只 0.21 秒），真正的 6 小时黑洞是持有人回补分片 <code>holder-backfill</code> 跑满超时，与风格抓取本身无关。</p>
 
       <h3 class="api-name">二、独立调度任务（守护 / 不写 Supabase，不进串行链）</h3>
       <table class="field-table">

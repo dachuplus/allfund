@@ -235,7 +235,11 @@ jobs:
       from_orchestrator: true
     secrets: inherit
 
-  # ── 日期门控：北京时间周一 ──────────────────────────────────────────
+  # ── 日期门控：恒放行（2026-11-29 用户要求：数据每天拉取，摊平写库压力）──
+  # 原按周一/月初/季初/周日跳过，现统一每日执行。保留 gate job 骨架是为了不改
+  # needs 链结构（四个门控仍需恒 success 输出 run，否则子 workflow 的 skip_run
+  # 参数丢失）。业务日期语义由各脚本内部保持：定投仍记本周一、PK 仍按周/月，
+  # 重复跑幂等跳过/覆盖同期数据，数据口径不变。
   monday-gate:
     needs: [dispatch-queue-gate, macro-history]
     if: ${{ !cancelled() && needs['dispatch-queue-gate'].result == 'success' }}
@@ -246,14 +250,8 @@ jobs:
     steps:
       - id: check
         run: |
-          DOW=$(TZ=Asia/Shanghai date +%u)
-          if [ "$DOW" = "1" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            echo "北京时间周一：执行本周定投/股票PK任务"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "北京时间非周一（dow=$DOW）：跳过本周定投/股票PK任务"
-          fi
+          echo "run=true" >> "$GITHUB_OUTPUT"
+          echo "每日执行（原周一任务）：定投 / 股票PK。业务日期仍按周一，幂等跳过重复记录"
 
   # ⑭ 定投助手周投记录（原独立周一 02:05）：仅周一写库
   dtip-weekly:
@@ -275,7 +273,7 @@ jobs:
       skip_run: ${{ needs['monday-gate'].outputs.run == 'false' }}
     secrets: inherit
 
-  # ── 日期门控：北京时间每月 1 号 ─────────────────────────────────────
+  # ── 日期门控：恒放行（原每月 1 号）───────────────────────────────────
   monthly-gate:
     needs: [dispatch-queue-gate, stock-pk-weekly]
     if: ${{ !cancelled() && needs['dispatch-queue-gate'].result == 'success' }}
@@ -286,14 +284,8 @@ jobs:
     steps:
       - id: check
         run: |
-          DAY=$(TZ=Asia/Shanghai date +%d)
-          if [ "$DAY" = "01" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            echo "北京时间每月 1 号：执行基金 AI 大 PK 月度调仓"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "北京时间非月初（day=$DAY）：跳过基金 AI 大 PK 月度调仓"
-          fi
+          echo "run=true" >> "$GITHUB_OUTPUT"
+          echo "每日执行（原月初任务）：基金 AI 大 PK。业务期次仍按 YYYY-MM，重复跑覆盖同期"
 
   # ⑯ 基金 AI 大 PK 月度调仓（原独立每月 1 号 02:55）：仅月初写库
   ai-pk-monthly:
@@ -305,7 +297,7 @@ jobs:
       skip_run: ${{ needs['monthly-gate'].outputs.run == 'false' }}
     secrets: inherit
 
-  # ── 日期门控：北京时间 2/5/8/11 月 1 号 ─────────────────────────────
+  # ── 日期门控：恒放行（原 2/5/8/11 月 1 号）───────────────────────────
   quarterly-gate:
     needs: [dispatch-queue-gate, ai-pk-monthly]
     if: ${{ !cancelled() && needs['dispatch-queue-gate'].result == 'success' }}
@@ -316,19 +308,8 @@ jobs:
     steps:
       - id: check
         run: |
-          DAY=$(TZ=Asia/Shanghai date +%d)
-          MON=$(TZ=Asia/Shanghai date +%m)
-          case "$MON" in
-            02|05|08|11) IS_Q=1 ;;
-            *) IS_Q=0 ;;
-          esac
-          if [ "$DAY" = "01" ] && [ "$IS_Q" = "1" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            echo "北京时间季初 ${MON}-${DAY}：执行基金规模季度回刷"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "北京时间非季初（${MON}-${DAY}）：跳过基金规模季度回刷"
-          fi
+          echo "run=true" >> "$GITHUB_OUTPUT"
+          echo "每日执行（原季初任务）：基金规模回刷，--resume 断点续跑，已抓的跳过"
 
   # ⑰ 基金规模季度回刷（原独立季初 03:20）：仅季初写库
   refresh-fund-scale-quarterly:
@@ -358,7 +339,7 @@ jobs:
       from_orchestrator: true
     secrets: inherit
 
-  # ── 日期门控：北京时间周日 ──────────────────────────────────────────
+  # ── 日期门控：恒放行（原周日）────────────────────────────────────────
   sunday-gate:
     needs: [dispatch-queue-gate, toujiao-crawl]
     if: ${{ !cancelled() && needs['dispatch-queue-gate'].result == 'success' }}
@@ -369,16 +350,12 @@ jobs:
     steps:
       - id: check
         run: |
-          DOW=$(TZ=Asia/Shanghai date +%u)
-          if [ "$DOW" = "7" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            echo "北京时间周日：执行投资风格 / 电影评分周更"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "北京时间非周日（dow=$DOW）：跳过投资风格 / 电影评分周更"
-          fi
+          echo "run=true" >> "$GITHUB_OUTPUT"
+          echo "每日执行（原周日任务）：投资风格 / 电影评分。投资风格改增量补漏，不再每晚全量 1.5 万只"
 
-  # ⑳ 基金投资风格周更（原独立周日 03:00）：仅周日写库
+  # ⑳ 基金投资风格（2026-11-29 起每日增量补漏）：只抓尚无风格的基金 + 新发基金
+  # 每日全量 1.5 万只实测 40 分钟（进度表 11516 只/40.5min），且会把链拖长；
+  # 改 only_missing=true 后只补缺失，新报告期的数据由周日手动触发全量重核对。
   invest-style:
     needs: [dispatch-queue-gate, sunday-gate]
     if: ${{ !cancelled() && needs['dispatch-queue-gate'].result == 'success' && needs['sunday-gate'].result != 'failure' && needs['sunday-gate'].result != 'cancelled' && (github.event.inputs.only_task == '' || github.event.inputs.only_task == 'all' || github.event.inputs.only_task == 'invest-style') }}
@@ -386,6 +363,7 @@ jobs:
     with:
       from_orchestrator: true
       skip_run: ${{ needs['sunday-gate'].outputs.run == 'false' }}
+      only_missing: true
     secrets: inherit
 
   # ㉑ 电影评分周更（原独立周日 04:00）：仅周日写库
