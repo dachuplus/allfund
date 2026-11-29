@@ -64,6 +64,15 @@ const ACCOUNT_ENV_KEYS = {
 }
 
 /**
+ * 公众号文章署名（2026-11-29 用户要求）：服务端按 account 权威映射，
+ * 不信任前端传来的 author，避免旧客户端继续把 ALLFUND 写成作者。
+ */
+const ACCOUNT_AUTHOR = {
+  'changzhou-xiaochu': '小厨',
+  'changzhou-dachu': '大厨',
+}
+
+/**
  * 检测当前函数的出口公网 IP（与后续微信 API 调用使用同一连接）
  */
 async function detectEgressIP() {
@@ -271,7 +280,9 @@ export async function onRequestPost(context) {
     const token = await getAccessToken(useAppId, useAppSecret)
 
     // 3. 创建草稿（封面素材 ID 来自数据库凭据，避免 40007 invalid media_id）
-    const mediaId = await createDraft(token, title, htmlContent, summary, cover_image, author, useThumb)
+    // 预设公众号用服务端署名；自定义公众号沿用调用方传入的 author（兼容旧用法）
+    const useAuthor = ACCOUNT_AUTHOR[account] || author || ''
+    const mediaId = await createDraft(token, title, htmlContent, summary, cover_image, useAuthor, useThumb)
 
     // 4. 发布：认证号可直接群发；个人未认证号无群发权限（48001），降级为「已入草稿箱，去后台手动发布」
     let publishResult = null

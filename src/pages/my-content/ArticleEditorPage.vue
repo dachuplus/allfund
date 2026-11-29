@@ -327,6 +327,11 @@ const scheduledAt = ref('')    // datetime-local 字符串（本地时间）
 // 公众号同步发布
 const wechatEnabled = ref(false)
 const wechatAccount = ref('changzhou-xiaochu') // changzhou-xiaochu | changzhou-dachu | custom
+// 公众号署名（服务端另有权威映射，这里只负责传对应值）
+const WECHAT_AUTHOR = {
+  'changzhou-xiaochu': '小厨',
+  'changzhou-dachu': '大厨',
+}
 const wechatAppId = ref('')
 const wechatAppSecret = ref('')
 const wechatResult = ref(null)  // { success, message/error } | null
@@ -812,7 +817,7 @@ async function pushToWechat() {
         content: form.value.content,
         summary: form.value.summary.trim(),
         cover_image: form.value.cover_image.trim() || '',
-        author: 'ALLFUND',
+        author: WECHAT_AUTHOR[wechatAccount.value] || '',
       }),
     })
     const data = await res.json()

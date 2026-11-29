@@ -240,6 +240,12 @@
               <td><span class="version-current">当前线上</span></td>
             </tr>
             <tr>
+              <td>v4.0.74</td>
+              <td>2026-11-29</td>
+              <td><code>b6bdab3f</code></td>
+              <td><span class="version-history">历史版本（补齐 tag-perf staging 唯一键，修复 InvalidColumnReference）</span></td>
+            </tr>
+            <tr>
               <td>v4.0.73</td>
               <td>2026-11-29</td>
               <td><code>0f510593</code></td>
@@ -752,7 +758,18 @@
           </tbody>
         </table>
 
-        <div class="vd-title">v4.0.74 · 本次变更</div>
+        <div class="vd-title">v4.0.75 · 本次变更</div>
+        <div class="vd-row">
+          <span class="vd-key">主要变更</span>
+          <span class="vd-val">
+            <ol class="vd-list">
+              <li><strong>公众号文章署名按账号区分</strong>：推送到「常州小厨」的作者显示 <code>小厨</code>，推送到「常州大厨」的作者显示 <code>大厨</code>，不再统一显示 <code>ALLFUND</code>。</li>
+              <li><strong>服务端权威映射</strong>：<code>functions/api/wechat-publish.js</code> 按 <code>account</code> 覆盖 <code>author</code>，前端旧调用方即使继续传 <code>ALLFUND</code> 也不会误署名；自定义公众号沿用调用方传入的作者。</li>
+            </ol>
+          </span>
+        </div>
+
+        <div class="vd-title">v4.0.74 · 2026-11-29（历史）</div>
         <div class="vd-row">
           <span class="vd-key">主要变更</span>
           <span class="vd-val">
