@@ -240,6 +240,12 @@
               <td><span class="version-current">当前线上</span></td>
             </tr>
             <tr>
+              <td>v4.0.73</td>
+              <td>2026-11-29</td>
+              <td><code>0f510593</code></td>
+              <td><span class="version-history">历史版本（评分表四表拆分 + 读视图 + gmbd 6 列停用 + 电影评分按周分片）</span></td>
+            </tr>
+            <tr>
               <td>v4.0.72</td>
               <td>2026-11-29</td>
               <td><code>416b3f2d</code></td>
@@ -746,7 +752,18 @@
           </tbody>
         </table>
 
-        <div class="vd-title">v4.0.73 · 本次变更</div>
+        <div class="vd-title">v4.0.74 · 本次变更</div>
+        <div class="vd-row">
+          <span class="vd-key">主要变更</span>
+          <span class="vd-val">
+            <ol class="vd-list">
+              <li><strong>修复标签资金流 staging 唯一键缺失</strong>：<code>fund_tag_perf_staging</code> 原用 <code>LIKE ... INCLUDING DEFAULTS</code> 建表，不复制主键，导致 <code>ON CONFLICT (tag_index_code)</code> 抛 <code>InvalidColumnReference</code>；10 个抓取批次全部写不进中间表，校验按设计终止、生产表 185 行旧数据未受影响。脚本幂等补建唯一索引 <code>idx_fund_tag_perf_staging_code</code>，线上已同步执行。</li>
+              <li><strong>核查同链路其它 staging 表</strong>：<code>fund_scores_allocation</code> / <code>scale</code> / <code>style</code> / <code>core</code> / <code>movie_ratings_staging</code> / <code>movie_ratings_shard_progress</code> 均已有唯一键；其余 staging 表不使用 UPSERT，不存在同类问题。</li>
+            </ol>
+          </span>
+        </div>
+
+        <div class="vd-title">v4.0.73 · 2026-11-29（历史）</div>
         <div class="vd-row">
           <span class="vd-key">主要变更</span>
           <span class="vd-val">

@@ -483,6 +483,10 @@ def main():
     # staging 中间表（结构与生产一致，抓取先落这里；已用 LIKE 建过则跳过）
     mgmt_query("CREATE TABLE IF NOT EXISTS public.fund_tag_perf_staging "
                "(LIKE public.fund_tag_perf INCLUDING DEFAULTS)")
+    # LIKE INCLUDING DEFAULTS 不会复制主键/唯一约束；staging 的 UPSERT 依赖该键，
+    # 必须显式补建唯一索引，否则 ON CONFLICT 报 InvalidColumnReference。
+    mgmt_query("CREATE UNIQUE INDEX IF NOT EXISTS idx_fund_tag_perf_staging_code "
+               "ON public.fund_tag_perf_staging (tag_index_code)")
 
     # 兼容已存在的旧表：补齐资金流字段（生产 + staging 都补，结构对齐）
     for _t in ('fund_tag_perf', 'fund_tag_perf_staging'):
