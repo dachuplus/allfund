@@ -186,10 +186,17 @@ def main():
     n = pg('SELECT count(*) AS n FROM index_scores_backup')
     print(f'  已备份 {n[0]["n"]} 条')
 
-    print('=== [3/3] 原子切换 ===')
+    print('=== [3/3] 原子切换（单事务 TRUNCATE + INSERT）===')
+    # 2026-11-29：原来 TRUNCATE 与 INSERT 分两次 Management API 调用，
+    # 中间存在生产表空窗；改成一条 BEGIN/COMMIT 语句，失败即 ROLLBACK。
+    swap_sql = (
+        'BEGIN; '
+        'TRUNCATE index_scores; '
+        f'INSERT INTO index_scores ({PROMOTE_COLS}) SELECT {PROMOTE_COLS} FROM index_scores_staging; '
+        'COMMIT;'
+    )
     try:
-        pg('TRUNCATE index_scores')
-        pg(f"INSERT INTO index_scores ({PROMOTE_COLS}) SELECT {PROMOTE_COLS} FROM index_scores_staging")
+        pg(swap_sql)
         chk = pg("SELECT count(*) AS n, count(k_all) AS k FROM index_scores")
         got, kk = int(chk[0]['n']), int(chk[0]['k'])
         src = pg("SELECT count(*) AS n FROM index_scores_staging")[0]['n']
@@ -199,8 +206,12 @@ def main():
     except Exception as e:
         print(f'  ✗ 切换失败：{e}')
         print('  回滚…')
-        pg('TRUNCATE index_scores')
-        pg('INSERT INTO index_scores SELECT * FROM index_scores_backup')
+        try:
+            pg('ROLLBACK; BEGIN; TRUNCATE index_scores; INSERT INTO index_scores SELECT * FROM index_scores_backup; COMMIT;')
+        except Exception as rb:
+            print(f'  [WARN] 事务回滚失败，尝试备份恢复: {rb}')
+            pg('TRUNCATE index_scores')
+            pg('INSERT INTO index_scores SELECT * FROM index_scores_backup')
         print('  已回滚到备份')
         sys.exit(1)
 

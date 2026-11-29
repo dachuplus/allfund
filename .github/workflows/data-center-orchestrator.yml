@@ -102,10 +102,15 @@ jobs:
           for i in $(seq 1 380); do
             earlier=0
             for st in queued in_progress; do
-              n=$(curl -sS -H "Authorization: Bearer ${GH_TOKEN}" \
+              # API / jq 失败必须 fail-closed，绝不能因为 || echo 0 误判为“无在途 run”而并发写库。
+              resp=$(curl -sS --fail-with-body --max-time 30 \
+                -H "Authorization: Bearer ${GH_TOKEN}" \
                 -H "Accept: application/vnd.github+json" \
-                "https://api.github.com/repos/${REPO}/actions/workflows/data-center-orchestrator.yml/runs?status=${st}&per_page=100" \
-                | jq --argjson me "${RUN_ID}" '[.workflow_runs[]? | select(.id < $me)] | length' 2>/dev/null || echo 0)
+                "https://api.github.com/repos/${REPO}/actions/workflows/data-center-orchestrator.yml/runs?status=${st}&per_page=100") \
+                || { echo "查询 ${st} run 失败，排队门不放行"; exit 1; }
+              n=$(printf '%s' "$resp" | jq -e --argjson me "${RUN_ID}" \
+                '[.workflow_runs[]? | select(.id < $me)] | length') \
+                || { echo "解析 ${st} run 失败，排队门不放行"; exit 1; }
               earlier=$((earlier + n))
             done
             if [ "$earlier" -eq 0 ]; then
@@ -381,12 +386,14 @@ jobs:
   # all 写库任务的 fund_scores_main 刷新统一收口到这里：整链只做一次全量重建，
   # 不再由每个任务各自刷新（原来每夜 5 次、周日 14 次，持强锁易打挂免费实例）。
   #
-  # 2026-11-29 事故修正：旧版 needs 挂了 invest-style / movie-ratings-weekly 两个
-  # 慢周任务，invest-style 周日全量抓 1.5 万只 F10 实测跑 9+ 小时未完，导致链尾
-  # 刷新一直不执行 → fund_scores_main 停在中间态（fund_scale 旧、growth 新），
-  # 用户看到「上季21.55/当季17.67/增长+12.59%」三列对不上。
-  # 这两个任务只改 invest_style / 电影评分，不改规模/评分/标签列，故从刷新 needs
-  # 中移除：视图在核心写库链跑完后立即刷新，不再被慢任务拖住。
+  # 2026-11-29 事故修正：旧版 needs 挂了 invest-style / movie-ratings-weekly，
+  # 当时 invest-style 周日全量抓 1.5 万只 F10，链被前置 holder-backfill 拖住，
+  # 视图刷新迟迟不执行 → fund_scores_main 停在中间态（三列对不上）。
+  # 根因已修：holder-backfill 改按星期 1/7 分片且跳过永久空值；invest-style
+  # 改每日 only_missing 增量；movie-ratings 有 60min job 上限。
+  # 2026-11-29 晚再修正：用户硬规则「全局同时只能有一个写库任务」优先于
+  # 「尽快刷视图」，因此把 invest-style / movie-ratings-weekly 重新纳入 needs，
+  # 确保 REFRESH 与任何写库 job 不再并发，且仍在全部生产写入完成后只刷一次。
   # if: !cancelled() 保证任一业务 job 失败时仍刷新已落库数据，run 被人工取消不执行。
   # ───────────────────────────────────────────────────────────────
   refresh-main-view:
@@ -395,7 +402,7 @@ jobs:
             fund-scale-growth, allocation-quarterly, tag-funds, tougu-daily,
             macro-history, monday-gate, dtip-weekly, stock-pk-weekly, monthly-gate,
             ai-pk-monthly, quarterly-gate, refresh-fund-scale-quarterly,
-            news-spa-crawl, toujiao-crawl]
+            news-spa-crawl, toujiao-crawl, invest-style, movie-ratings-weekly]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
