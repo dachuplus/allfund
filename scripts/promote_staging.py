@@ -509,12 +509,22 @@ def main():
     _alloc_cols = ['stock_pct', 'bond_pct', 'cash_pct', 'sub_purchase', 'sub_redemption',
                    'net_sub_share', 'total_share_end', 'net_asset_end', 'nav_change_rate',
                    'inst_hold_pct', 'indiv_hold_pct', 'internal_hold_pct',
-                   'fund_manager', 'fund_scale', 'fund_scale_prev', 'fund_scale_growth', 'manage_fee', 'company',
+                   'fund_manager', 'manage_fee', 'company',
                    'found_date', 'share_scale', 'custody_fee', 'sale_fee',
                    # 投资风格（2026-11-13）：每周独立流水线写入，不由评分 staging 抓取，
                    # 切换后必须像配置列一样从备份 COALESCE 回填，否则每晚被清成 NULL。
                    'invest_style', 'style_period']
     _set = ', '.join([f'{c} = COALESCE(f.{c}, b.{c})' for c in _alloc_cols])
+    # 规模三列（2026-11-29 修正）：权威来源是独立的 refresh_fund_scale_growth.py
+    # （pingzhongdata 主体合并口径），每晚在评分之后运行。评分抓取脚本 staging 里也带
+    # fund_scale，但那是东财旧口径且明显滞后（实测 17.6672 vs 权威 24.2658），且不含
+    # prev/growth。旧版把这三列放进 _alloc_cols 用 COALESCE(f,b) → f 非空就取 staging
+    # 旧值，把规模脚本写好的当季规模覆盖掉，而 prev/growth 因 staging 是 NULL 才从备份
+    # 保住新值，结果三列口径被拆散（当季旧 + 上季新 + 增长率新 = 增长率对不上规模）。
+    # 改为备份优先 COALESCE(b,f)：权威值在切换前生产表（已由规模脚本写好）里，只在
+    # 备份缺失（新基金）时才用 staging 值兜底。
+    _scale_cols = ['fund_scale', 'fund_scale_prev', 'fund_scale_growth']
+    _set += ', ' + ', '.join([f'{c} = COALESCE(b.{c}, f.{c})' for c in _scale_cols])
     try:
         for idx, chunk in enumerate(_batches(promo_codes, BATCH), 1):
             ins = _sql_in(chunk)

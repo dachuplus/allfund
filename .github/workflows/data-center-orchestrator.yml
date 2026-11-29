@@ -399,11 +399,17 @@ jobs:
     secrets: inherit
 
   # ───────────────────────────────────────────────────────────────
-  # 链尾唯一一次刷新主份额物化视图（2026-11-28 减负）
-  # 所有写库任务的 fund_scores_main 刷新统一收口到这里：整链只做一次全量重建，
+  # 链尾唯一一次刷新主份额物化视图（2026-11-28 减负，2026-11-29 修正 needs）
+  # all 写库任务的 fund_scores_main 刷新统一收口到这里：整链只做一次全量重建，
   # 不再由每个任务各自刷新（原来每夜 5 次、周日 14 次，持强锁易打挂免费实例）。
-  # if: !cancelled() 保证任一业务 job 失败时仍刷新已落库的数据，但整条 run 被
-  # 人工取消时不执行；needs 中的 skipped 不算 failure，单任务模式也能正常收尾。
+  #
+  # 2026-11-29 事故修正：旧版 needs 挂了 invest-style / movie-ratings-weekly 两个
+  # 慢周任务，invest-style 周日全量抓 1.5 万只 F10 实测跑 9+ 小时未完，导致链尾
+  # 刷新一直不执行 → fund_scores_main 停在中间态（fund_scale 旧、growth 新），
+  # 用户看到「上季21.55/当季17.67/增长+12.59%」三列对不上。
+  # 这两个任务只改 invest_style / 电影评分，不改规模/评分/标签列，故从刷新 needs
+  # 中移除：视图在核心写库链跑完后立即刷新，不再被慢任务拖住。
+  # if: !cancelled() 保证任一业务 job 失败时仍刷新已落库数据，run 被人工取消不执行。
   # ───────────────────────────────────────────────────────────────
   refresh-main-view:
     needs: [dispatch-queue-gate, fund-scores, tag-perf, stock-scores, style-factors,
@@ -411,8 +417,7 @@ jobs:
             fund-scale-growth, allocation-quarterly, tag-funds, tougu-daily,
             macro-history, monday-gate, dtip-weekly, stock-pk-weekly, monthly-gate,
             ai-pk-monthly, quarterly-gate, refresh-fund-scale-quarterly,
-            news-spa-crawl, toujiao-crawl, sunday-gate, invest-style,
-            movie-ratings-weekly]
+            news-spa-crawl, toujiao-crawl]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 30

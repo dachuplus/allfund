@@ -240,6 +240,12 @@
               <td><span class="version-current">当前线上</span></td>
             </tr>
             <tr>
+              <td>v4.0.69</td>
+              <td>2026-11-28</td>
+              <td><code>2fb9d9cc</code></td>
+              <td><span class="version-history">历史版本（MV 刷新收口链尾 + 分类索引 + 服务端超时 + 计数/分类查询减压）</span></td>
+            </tr>
+            <tr>
               <td>v4.0.68</td>
               <td>2026-11-28</td>
               <td><code>4e6b7427</code></td>
@@ -1687,7 +1693,7 @@
           <tr><td>⑥</td><td>基金组合月度收益记录</td><td>内部 fund_scores（读近1月收益）</td><td><code>record_ai_pk_monthly_returns.py</code></td><td>append 历史表（PK 幂等，不覆盖）</td></tr>
           <tr><td>⑦</td><td>股票组合周度收益记录</td><td>内部 stock_scores</td><td><code>record_stock_pk_monthly_returns.py</code></td><td>append 历史表（PK 幂等，不覆盖）</td></tr>
           <tr><td>⑧</td><td>定投 PE 历史缓存</td><td>同源边缘函数 <code>/api/dtip-pe-sync</code>（7 指数全量 PE 日史）</td><td><code>dtip_pe_sync.py</code></td><td>增量 append（ON CONFLICT DO NOTHING）</td></tr>
-          <tr><td>⑨</td><td>基金规模增长（上季/当季/增长%）</td><td>天天基金 pingzhongdata（主体合并口径）</td><td><code>refresh_fund_scale_growth.py</code></td><td>fund_scale_snapshot → 校验 → promote（刷 main 视图）</td></tr>
+          <tr><td>⑨</td><td>基金规模增长（上季/当季/增长%）</td><td>天天基金 pingzhongdata（主体合并口径）</td><td><code>refresh_fund_scale_growth.py</code></td><td>fund_scale_snapshot → 校验 → 分批 promote；增长率 = (当季−上季)/上季，权威三列在评分切换时以备份优先保护</td></tr>
           <tr><td>⑩</td><td>资产配置 + 季度评分（最重）</td><td>东财 fundf10 <code>FundArchivesDatas.aspx</code> / gmbd / cyrjg / zcpz</td><td><code>fetch_fund_allocation.py</code> 等（8+8 分片，max-parallel 2）</td><td>fund_scores_staging → test 镜像 → 生产（COALESCE 保护）；刷 main 视图</td></tr>
           <tr><td>⑪</td><td>热门标签-基金映射</td><td>东财 ZTJJ 板块清单</td><td><code>tag_sync_daily.py</code></td><td>fund_tag_funds_staging → 校验 → 单事务落地（advisory lock）</td></tr>
           <tr><td>⑫</td><td>投顾产品每日更新</td><td>东财 WJLC GSRankList</td><td><code>fetch_tougu_products.py</code></td><td>每日，增量写库</td></tr>
@@ -1716,6 +1722,7 @@
       <p class="api-note"><strong>爬虫防护（2026-11-28）：</strong>上次挂库直接根因是 AhrefsBot 遍历分页。<code>/api/fs-count</code> 与 <code>/api/sb-proxy</code> 现在对 AhrefsBot / SemrushBot / MJ12bot / DotBot / Bytespider 等已知低价值 SEO 爬虫在边缘直接返回 403，不给回源机会；<code>/api/fs-count</code> 对相同筛选条件的总数缓存 5 分钟；<code>/api/sb-proxy</code> 对伪装 UA 的「大表深分页（offset≥4000）」按 IP 限流 20 次/分钟；<code>robots.txt</code> 同步声明禁止抓取。Googlebot / Bingbot / Baiduspider 正常放行。</p>
       <p class="api-note"><strong>二次盘点补强（v4.0.68）：</strong>再次挂库的根因是 AhrefsBot 会执行页面 JS，直接对 <code>*.supabase.co</code> 发起 <code>visitor_logs</code> 写入 / <code>feature_flags</code> / <code>get_visitor_count()</code>，这些请求不经过 <code>/api/*</code> 边缘函数，旧防护挡不到。现在前端在请求发出前对已知低价值 bot 短路返回空响应；同时 <code>/api/sb-proxy</code> 的 <code>__count=exact</code>（实测会触发 57014）按 IP 限流 8 次/分钟，<code>/api/fs-count</code> 按 IP 限流 30 次/分钟；<code>csi-pe</code> / <code>dtip-backtest</code> / <code>toujiao</code> / <code>news</code> / <code>wechat-publish</code> 五个直连 Supabase 的边缘函数统一加 bot 拦截、IP 限流、10 秒超时（无界翻页加 20 轮上限）；<code>toujiao</code> 的 company 参数限定为 102 个合法域名白名单，防止枚举绕过 CDN 缓存。所有限流的 Map 只淘汰过期键，不再全清，避免伪造转发头绕过。</p>
       <p class="api-note"><strong>物化视图统一收口（v4.0.69）：</strong><code>fund_scores_main</code> 是全量预计算的物化视图，重建会持强锁。旧实现每个写库任务都「顺手」刷一次（评分 2 次、规模 1 次、季度配置 1 次、标签 1 次、投资风格 9 次），每夜 5 次、周日约 14 次。现在刷新统一放到调度中心 <code>refresh-main-view</code> 链尾任务：全部写库任务完成后只重建一次；<code>apply_fund_tag_funds(p_from_staging, p_refresh_view)</code> 新增开关，夜里的任务一律传 <code>false</code>；规模/配置/投资风格脚本也都不再单独刷新。单任务模式仍会执行链尾刷新，保证主代码列表最终一致。</p>
+      <p class="api-note"><strong>规模三列口径修正（v4.0.70）：</strong>「规模增长%」算法为 <code>(当季规模 − 上季规模) / 上季规模 × 100</code>（保留 2 位）。2026-11-29 发现的错值根因不是算法，而是评分切换脚本 <code>promote_staging.py</code> 把规模三列放进 <code>COALESCE(新值, 备份)</code> 回填：评分抓取脚本 staging 里也带 <code>fund_scale</code>，但是东财旧口径且明显滞后（实测 17.67 亿 vs 权威 24.27 亿），且不含上季/增长两列。切换后当季规模被 staging 旧值覆盖，而上季/增长两列因 staging 为 NULL 才从备份保住新值，三列口径被拆散，增长率自然对不上。现已改为规模三列<strong>备份优先</strong> <code>COALESCE(备份, 新值)</code>，权威值（独立规模流水线 <code>refresh_fund_scale_growth.py</code> 写入）在切换前生产表里，新基金备份缺失时才回退 staging 值。同时链尾刷新 job 从 <code>needs</code> 中移除两个慢周任务（投资风格全量抓 1.5 万只实测跑 9+ 小时、电影评分），避免视图被长任务拖在中间态。</p>
       <p class="api-note"><strong>查询减压（v4.0.69）：</strong><code>/api/fs-count</code> 从最多 64 次 ×1000 行分页累加改为「1 行探针 + 倍增/二分」约 32 次 ×1 行，保留 5 分钟缓存、bot 403 与 IP 限流；基金指数页两路全表循环拉取（约 56 次请求 / 5.7 万行）改为服务端 RPC <code>get_fund_category_index(level)</code> 一次聚合（实测 290ms），口径与前端原等权平均一致；物化视图新增 <code>(t0,t1_tt)</code> 复合索引，分类筛选由 Seq Scan 变为 Index Scan。核心写库层统一设置服务端 <code>statement_timeout=660s</code>，客户端断开后服务端查询也会被终止。</p>
       <p class="api-note"><strong>分类兜底减负：</strong>四个静态源全不可用时，不再调用 <code>get_fund_categories()</code> 做 2.8 万行全表 GROUP BY（实测 57014），改为按 <code>c</code> 游标每批 2000 行读取并在前端聚合。</p>
 
