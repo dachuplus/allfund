@@ -15,7 +15,7 @@
 
 -- ⚠️ 物化视图（2026-11-09）：普通视图做 count=exact / 全量扫描会触发
 --    57014 statement_timeout（DISTINCT ON + regexp 全表排序），无法给出精确总数。
---    每次生产表切换后由 scripts/promote_staging.py 的 [2.2] 步 REFRESH。
+--    由调度中心链尾 refresh-main-view 统一刷新。
 DROP MATERIALIZED VIEW IF EXISTS public.fund_scores_main;
 CREATE MATERIALIZED VIEW public.fund_scores_main AS
 WITH stat AS (
@@ -25,11 +25,11 @@ WITH stat AS (
       '[ABCDEFHIRTY]$', ''
     ) AS grp,
     count(DISTINCT CASE WHEN found_date ~ '^\d{4}-\d{2}-\d{2}$' THEN found_date END) AS fd_kinds
-  FROM public.fund_scores
+  FROM public.v_fund_scores_all
   GROUP BY 1
 )
 SELECT DISTINCT ON (s.grp) f.*
-FROM public.fund_scores f
+FROM public.v_fund_scores_all f
 JOIN stat s
   ON s.grp = regexp_replace(
        regexp_replace(coalesce(f.n, ''), '\((前端|后端)\)$', ''),
@@ -55,5 +55,5 @@ CREATE INDEX IF NOT EXISTS idx_fsm_t0_t1 ON public.fund_scores_main (t0, t1_tt);
 GRANT SELECT ON public.fund_scores_main TO anon, authenticated, service_role;
 NOTIFY pgrst, 'reload schema';
 
--- 数据刷新：每日由 promote_staging.py 自动执行；手工可执行下一行
+-- 数据刷新：由调度中心链尾 refresh-main-view 统一执行；手工可执行下一行
 -- REFRESH MATERIALIZED VIEW public.fund_scores_main;

@@ -137,7 +137,7 @@ export async function fetchFundScores(options = {}) {
   } = options
 
   let query = supabase
-    .from('fund_scores')
+    .from('v_fund_scores_all')
     .select('*')
     .gte('score', minScore)
 

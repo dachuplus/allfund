@@ -1,30 +1,31 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""修复 gmbd / cyrjg 9 列错误数据（东财 .OF 后缀 bug）。
+"""修复 cyrjg 3 列错误数据（东财 .OF 后缀 bug）。
 
 背景（2026-11-18 用户实证）：
-  FundArchivesDatas.aspx?type=gmbd|cyrjg&code=XXX 不认 .OF 后缀，
-  带后缀会回退到同一个默认基金，返回统一错值（cyrjg 恒 0.45/99.55，
-  gmbd 恒 1.51/1.68/23.89/29.19/-25.89%）。而 fetch_fund_allocation.py
-  的 fetch_gmbd/fetch_cyrjg 旧版直接用生产代码（带 .OF）请求，导致全库
-  约 90% 基金的这 9 列写错。fetch_zcpz 因早已用裸码，其 3 列正确。
+  FundArchivesDatas.aspx?type=cyrjg&code=XXX 不认 .OF 后缀，
+  带后缀会回退到同一个默认基金，返回统一错值（cyrjg 恒 0.45/99.55）。
+  而 fetch_fund_allocation.py 的 fetch_cyrjg 旧版直接用生产代码（带 .OF）
+  请求，导致全库约 90% 基金的这 3 列写错。fetch_zcpz 因早已用裸码，其 3 列正确。
 
-本脚本只重抓这 9 列、强制覆盖生产（不碰 stock_pct/bond_pct/cash_pct 及评分列），
-复用 fetch_fund_allocation 已修复的 fetch_gmbd/fetch_cyrjg（单一解析真源）。
+本脚本只重抓这 3 列、强制覆盖生产（不碰 stock_pct/bond_pct/cash_pct 及评分列），
+复用 fetch_fund_allocation 已修复的 fetch_cyrjg（单一解析真源）。
+份额/规模变动 6 列（gmbd）已停用（2026-11-29 用户确认），本脚本不再处理。
 
 链路：
   fund_scores 取代码 → 裸码请求（修复后的函数）→ 每 40 只按实际抓到的列
-  批量 UPDATE 生产（只写本次成功抓到值的列，不用 NULL 覆盖已有真值）
+  批量 UPDATE 生产（只写本次成功抓到值的列，不用 NULL 覆盖已有真值），
+  并按 c UPSERT 双写冷表 public.fund_scores_allocation 的 3 列
   → 进度写 public.fix_holder_progress。
   物化视图由调度中心链尾统一刷新，本脚本不刷。
 
 2026-11-29 减负修正：
-  - --retry-null 原样重抓全部含 NULL 的行，其中大量基金确实没有 gmbd/cyrjg
-    披露，重试 3 次也填不上，却每只打 6 次接口 + 退避，导致 holder-backfill
+  - --retry-null 原样重抓全部含 NULL 的行，其中大量基金确实没有 cyrjg
+    披露，重试 3 次也填不上，却每只打 3 次接口 + 退避，导致 holder-backfill
     每晚跑满 2 小时。现改为：
       1) 按 c 的哈希分 7 片（--weekday-part 1..7），每天只处理 1/7；
-      2) gmbd/cyrjg 各自判断是否还有 NULL，只请求需要补齐的那一组接口；
-      3) 整组无数据（6 列或 3 列全 NULL）视为该基金未披露，不再nightly重试；
+      2) 只重抓 cyrjg 这 1 组接口；
+      3) 整组无数据（3 列全 NULL）视为该基金未披露，不再 nightly 重试；
          每周哈希轮到时自然覆盖一次。
 
 用法：
@@ -42,7 +43,7 @@ import urllib.request
 from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import fetch_fund_allocation as fa  # 复用已修复的 fetch_gmbd / fetch_cyrjg（解析单一真源）
+import fetch_fund_allocation as fa  # 复用已修复的 fetch_cyrjg（解析单一真源）
 
 # 纯 urllib 走 Management API，不依赖 psycopg2（fetch_fund_allocation.pg 依赖 _db.py 的 psycopg2）
 _PAT = os.environ.get('SUPABASE_PAT') or os.environ.get('SUPABASE_MGMT_TOKEN')
@@ -109,10 +110,8 @@ def mark_done(codes, ok=True):
        f"ON CONFLICT(c) DO UPDATE SET ok=EXCLUDED.ok, updated_at=now()", timeout=120)
 
 
-G_KEYS = ('sub_purchase', 'sub_redemption', 'net_sub_share',
-          'total_share_end', 'net_asset_end', 'nav_change_rate')
 C_KEYS = ('inst_hold_pct', 'indiv_hold_pct', 'internal_hold_pct')
-FIX_COLS = list(G_KEYS) + list(C_KEYS)
+FIX_COLS = list(C_KEYS)
 
 
 def _flush_group(items, cols):
@@ -130,6 +129,17 @@ def _flush_group(items, cols):
            f'WHERE f.c = t.c')
     try:
         PG(sql, timeout=300)
+        # 冷表双写（四表拆分）：按 c UPSERT 同组 3 列到 public.fund_scores_allocation。
+        # 只写本次抓到的列，不触碰 stock_pct/bond_pct/cash_pct 等其他列。
+        alloc_vals = []
+        for code, data in items:
+            safe = code.replace("'", "''")
+            alloc_vals.append('(' + ', '.join(
+                [f"'{safe}'"] + [str(data[c]) for c in cols] + ['now()']) + ')')
+        alloc_set = ', '.join(f'{c}=EXCLUDED.{c}' for c in cols)
+        PG(f'INSERT INTO public.fund_scores_allocation (c, {", ".join(cols)}, updated_at) '
+           f'VALUES {", ".join(alloc_vals)} '
+           f'ON CONFLICT(c) DO UPDATE SET {alloc_set}, updated_at=now()', timeout=300)
         return True
     except Exception as e:
         print(f'  [WARN] 批量写库失败（下批重试）: {str(e)[:200]}', flush=True)
@@ -171,22 +181,15 @@ def _fetch_endpoint(fn, keys, code, attempts):
     return best, best_n > 0
 
 
-def fetch_one(code, attempts=3, need_g=True, need_c=True):
+def fetch_one(code, attempts=3):
     """抓一只基金。返回 (row, meta)；row 只含本次成功抓到且非 NULL 的列。"""
     row = {}
-    meta = {'gmbd_ok': False, 'cyrjg_ok': False}
-    if need_g:
-        g, meta['gmbd_ok'] = _fetch_endpoint(fa.fetch_gmbd, G_KEYS, code, attempts)
-        if g:
-            for k in G_KEYS:
-                if g.get(k) is not None:
-                    row[k] = g[k]
-    if need_c:
-        c, meta['cyrjg_ok'] = _fetch_endpoint(fa.fetch_cyrjg, C_KEYS, code, attempts)
-        if c:
-            for k in C_KEYS:
-                if c.get(k) is not None:
-                    row[k] = c[k]
+    meta = {'cyrjg_ok': False}
+    c, meta['cyrjg_ok'] = _fetch_endpoint(fa.fetch_cyrjg, C_KEYS, code, attempts)
+    if c:
+        for k in C_KEYS:
+            if c.get(k) is not None:
+                row[k] = c[k]
     return row, meta
 
 
@@ -206,7 +209,7 @@ def main():
     args = ap.parse_args()
 
     print('=' * 60, flush=True)
-    print(' 修复 gmbd/cyrjg 9 列（裸码重抓，强制覆盖）', flush=True)
+    print(' 修复 cyrjg 3 列（裸码重抓，强制覆盖）', flush=True)
     print('=' * 60, flush=True)
     ensure_progress()
     if args.reset_progress:
@@ -219,40 +222,38 @@ def main():
         print('  DRY-RUN 完成，未写库', flush=True)
         return
 
-    g_null = ' or '.join(f'{c} is null' for c in G_KEYS)
     c_null = ' or '.join(f'{c} is null' for c in C_KEYS)
     weekday_sql = ''
     if args.weekday_part:
         # hashtext 可能返回负数；先按位与清符号位，避免 abs(INT_MIN) 溢出。
         weekday_sql = f' AND ((hashtext(f.c) & 2147483647) % 7 = {args.weekday_part - 1})'
     if args.retry_null:
-        # 只选本次仍可能有值的列组：整组全 NULL 视为该基金未披露，
+        # 只选 cyrjg 仍可能有值的基金：整组全 NULL 视为该基金未披露，
         # 不再每天重试 3 次（每周哈希轮到时自然再覆盖一次）。
         sql = f'''
-          SELECT f.c, ({g_null}) AS need_g, ({c_null}) AS need_c
+          SELECT f.c
           FROM fund_scores f
-          WHERE (({g_null}) OR ({c_null})) {weekday_sql}
+          WHERE ({c_null}) {weekday_sql}
           ORDER BY f.c
         '''
         rows = PG(sql, timeout=180)
-        codes = [(r['c'], bool(r['need_g']), bool(r['need_c'])) for r in rows]
+        codes = [r['c'] for r in rows]
         done = set()  # 回补模式忽略旧进度，只看当前列状态
-        print(f'  回补候选：整组全空已跳过；gmbd组={sum(1 for _,g,_ in codes if g)} '
-              f'cyrjg组={sum(1 for _,_,c in codes if c)}', flush=True)
+        print(f'  回补候选：整组全 NULL 已跳过；cyrjg 组={len(codes)}', flush=True)
     else:
-        codes = [(c, True, True) for c in get_codes()]
+        codes = get_codes()
         done = get_done()
-    todo = [x for x in codes if x[0] not in done]
+    todo = [c for c in codes if c not in done]
     if args.shard is not None:
-        todo = [x for i, x in enumerate(todo) if i % args.shards == args.shard]
+        todo = [c for i, c in enumerate(todo) if i % args.shards == args.shard]
     if args.limit > 0:
         todo = todo[:args.limit]
     print(f'  总 {len(codes)} / 已完成 {len(done)} / 本周当日待抓 {len(todo)}', flush=True)
 
     stats = {'ok': 0, 'empty': 0, 'written': 0}
     batch_results = []
-    for i, (code, need_g, need_c) in enumerate(todo, 1):
-        row, _meta = fetch_one(code, need_g=need_g, need_c=need_c)
+    for i, code in enumerate(todo, 1):
+        row, _meta = fetch_one(code)
         cols = [c for c in FIX_COLS if c in row]
         batch_results.append((code, row, cols))
         if row:

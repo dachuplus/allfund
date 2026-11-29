@@ -1,13 +1,15 @@
 name: 每周更新电影评分库
 
 # 独立流水线：只负责 movie_ratings / movie_ratings_staging 两张表。
-# 每周从 TMDB Discover 抓电影 Top 1 万评分，写 staging → 校验 → 单事务切正式表。
+# 每日按星期从 TMDB Discover 抓电影 Top 1 万的 1/7 页，UPSERT 到 staging；
+# 本周 7 片齐全后才校验 → 单事务切正式表，避免 1/7 数据覆盖正式表。
 # 不碰任何基金/评分流水线；未配置 TMDB key 时安静跳过（不算失败）。
 #
 # 前端：娱乐 → 评分 tab 只读正式表 movie_ratings，点片名跳 TMDB 原页。
 # 密钥：TMDB_READ_TOKEN（优先）或 TMDB_API_KEY，SUPABASE_MGMT_TOKEN 写库。
 #
-# 调度：UTC 周日 20:00 = 北京时间周一 04:00（错开投资风格 03:00）。
+# 调度：已停用独立 cron，统一由调度中心每晚串行调用；
+# 抓取分片由脚本内部用北京时间星期几决定（--weekday-part 1..7）。
 
 on:
   # 独立 schedule 已停用（2026-11-28）：统一由调度中心 data-center-orchestrator.yml 串行调用，
@@ -109,11 +111,13 @@ jobs:
         if: ${{ !inputs.skip_run && steps.check_key.outputs.configured == 'true' }}
         run: python scripts/create_movie_ratings_tables.py
 
-      - name: 抓取 TMDB Top1万并切换正式表
+      - name: 按星期抓取 TMDB Top1万 1/7 分片（齐 7 片才切换）
         if: ${{ !inputs.skip_run && steps.check_key.outputs.configured == 'true' }}
         run: |
+          WEEKDAY=$(TZ=Asia/Shanghai date +%u)
           LIMIT="${{ inputs.limit || '0' }}"
           if [ "$LIMIT" = "0" ]; then LIMIT_ARGS=""; else LIMIT_ARGS="--limit $LIMIT"; fi
           DRY=""
           if [ "${{ inputs.dry_run }}" = "true" ]; then DRY="--dry-run"; fi
-          python scripts/fetch_tmdb_top_movies.py $LIMIT_ARGS $DRY
+          echo "电影评分分片：weekday=${WEEKDAY}/7，北京时间 $(date '+%Y-%m-%d %H:%M:%S')"
+          python scripts/fetch_tmdb_top_movies.py $LIMIT_ARGS $DRY --weekday-part "$WEEKDAY"

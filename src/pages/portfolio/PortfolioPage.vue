@@ -441,7 +441,7 @@ async function loadHoldTypeRank(codes) {
   const unique = [...new Set(codes.filter(Boolean))]
   try {
     const { data, error } = await supabase
-      .from('fund_scores')
+      .from('v_fund_scores_all')
       .select('c,t0,t1_tt,k_all')
       .in('c', unique)
     if (error || !data) { holdTypeMap.value = {}; return }
@@ -593,7 +593,7 @@ async function loadPortfolioReturns() {
     try {
       const fundMap = {}
       if (ofCodes.length > 0) {
-        const { data } = await supabase.from('fund_scores')
+        const { data } = await supabase.from('v_fund_scores_all')
           .select('c,r0w,r1m,r3m,r6m,r1y,r2y,r3y,r5y,r10y,daily_change')
           .in('c', ofCodes)
         ;(data || []).forEach(f => { fundMap[f.c] = f })
@@ -623,7 +623,7 @@ async function loadReturnsForHoldings(holdings) {
   try {
     const fundMap = {}
     if (ofCodes.length > 0) {
-      const { data } = await supabase.from('fund_scores')
+      const { data } = await supabase.from('v_fund_scores_all')
         .select('c,r0w,r1m,r3m,r6m,r1y,r2y,r3y,r5y,r10y,daily_change')
         .in('c', ofCodes)
       ;(data || []).forEach(f => { fundMap[f.c] = f })
@@ -741,7 +741,7 @@ async function generateAiPortfolio() {
       const perCat = 55
       const catList = aiCategory.value ? [aiCategory.value] : AI_ALL_CATEGORIES
       const queries = catList.map(cat => {
-        let q = supabase.from('fund_scores')
+        let q = supabase.from('v_fund_scores_all')
           .select('c,n,t0,t1_tt,fund_scale,r1y,k_all,k1,score_grade')
         q = (cat === '货币型') ? q.eq('t0', '货币型') : q.eq('t1_tt', cat)
         return q.order('fund_scale', { ascending: false }).limit(perCat)
@@ -863,7 +863,7 @@ async function validateFunds(dsFunds, pool, targetN) {
   if (supabase) {
     const codes = [...new Set(want.map(x => x.code))]
     try {
-      const { data } = await supabase.from('fund_scores')
+      const { data } = await supabase.from('v_fund_scores_all')
         .select('c,n,t0,t1_tt,k_all,k1,score_grade')
         .in('c', codes)
       ;(data || []).forEach(f => { realMap[f.c] = f })
@@ -1076,7 +1076,7 @@ async function fetchCategoryFunds(cfg, limit) {
   if (!supabase) { console.warn('[fetchCategoryFunds] supabase client is null'); return [] }
   // 基础查询：按 t0（一级分类）或名称关键字定位品类，按 k1 降序
   const base = () => {
-    let q = supabase.from('fund_scores').select('c,n,t0,t2,k1,k3,r3y')
+    let q = supabase.from('v_fund_scores_all').select('c,n,t0,t2,k1,k3,r3y')
       .not('k1', 'is', null)   // 最高风控规则在内存层按名称剔除持有期/定开产品
     if (cfg.t0) q = q.eq('t0', cfg.t0)
     else if (cfg.nameKeyword) q = q.ilike('n', `%${cfg.nameKeyword}%`)
@@ -1111,7 +1111,7 @@ async function fetchCategoryFunds(cfg, limit) {
       // 4) k1 稀疏时，同 t0 内按 k3(3年评分)降序补充，仍严格限定本一级分类
       if (funds.length < limit) {
         const have = new Set(funds.map(f => f.c))
-        const { data: k3q, error: e4 } = await supabase.from('fund_scores')
+        const { data: k3q, error: e4 } = await supabase.from('v_fund_scores_all')
           .select('c,n,t0,t2,k1,k3,r3y').not('k3', 'is', null)
           .eq('t0', cfg.t0).order('k3', { ascending: false }).limit(limit)
         if (e4) console.error(`[fetchCategoryFunds] ${cfg.category} step4 k3 error:`, e4.message)
@@ -1120,7 +1120,7 @@ async function fetchCategoryFunds(cfg, limit) {
       // 5) 跨相关一级分类补充（如股票→指数型），仅在同 t0 严重不足时启用，且指数型仍属权益大类
       if (funds.length < limit && cfg.fallbackT0) {
         const have = new Set(funds.map(f => f.c))
-        const { data: fb, error: e5 } = await supabase.from('fund_scores')
+        const { data: fb, error: e5 } = await supabase.from('v_fund_scores_all')
           .select('c,n,t0,t2,k1,k3,r3y').not('k1', 'is', null)
           .eq('t0', cfg.fallbackT0).order('k1', { ascending: false }).limit(limit)
         if (e5) console.error(`[fetchCategoryFunds] ${cfg.category} step5 fallback(${cfg.fallbackT0}) error:`, e5.message)
@@ -1129,7 +1129,7 @@ async function fetchCategoryFunds(cfg, limit) {
       // 6) 终极兜底：同 t0 内全量按 k1 降序取 —— 绝不跨一级分类（确保货币基金/债券基金等保持品类纯粹）
       if (funds.length === 0) {
         console.warn(`[fetchCategoryFunds] ${cfg.category} 同 t0(${cfg.t0}) 全量兜底`)
-        const { data: em, error: e6 } = await supabase.from('fund_scores')
+        const { data: em, error: e6 } = await supabase.from('v_fund_scores_all')
           .select('c,n,t0,t2,k1,k3,r3y').not('k1', 'is', null)
           .eq('t0', cfg.t0).order('k1', { ascending: false }).limit(limit)
         if (e6) console.error(`[fetchCategoryFunds] ${cfg.category} emergency error:`, e6.message)
@@ -1144,7 +1144,7 @@ async function fetchCategoryFunds(cfg, limit) {
         const have = new Set(funds.map(f => f.c))
         for (const kw of cfg.fallbackKeywords) {
           if (funds.length >= limit) break
-          const { data: fb, error: ek } = await supabase.from('fund_scores')
+          const { data: fb, error: ek } = await supabase.from('v_fund_scores_all')
             .select('c,n,t0,t2,k1,k3,r3y').not('k1', 'is', null)
             .ilike('n', `%${kw}%`).order('k1', { ascending: false }).limit(limit)
           if (ek) console.error(`[fetchCategoryFunds] ${cfg.category} fallbackKeyword(${kw}) error:`, ek.message)

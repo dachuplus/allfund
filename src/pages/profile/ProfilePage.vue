@@ -130,7 +130,7 @@ async function fetchFavScores() {
   const base = favorites.value.map(f => ({ ...f, k_all: undefined, r1y: undefined }))
   try {
     const { data, error } = await supabase
-      .from('fund_scores')
+      .from('v_fund_scores_all')
       .select('c,name,k_all,r1y')
       .in('c', codes)
     if (!error && data) {

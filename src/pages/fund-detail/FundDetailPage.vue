@@ -79,14 +79,14 @@ const SCORE_FIELDS = 'c,name,t0,t1,t1_tt,r0w,r1m,r3m,r6m,r1y,r2y,r3y,r5y,daily_c
 async function fetchFund(code) {
   // 先精确匹配，再尝试补 .OF 后缀
   let { data } = await supabase
-    .from('fund_scores')
+    .from('v_fund_scores_all')
     .select(SCORE_FIELDS)
     .eq('c', code)
     .single()
 
   if (!data) {
     const { data: data2 } = await supabase
-      .from('fund_scores')
+      .from('v_fund_scores_all')
       .select(SCORE_FIELDS)
       .eq('c', code + '.OF')
       .single()
@@ -97,7 +97,7 @@ async function fetchFund(code) {
 
   // 取公司名（容错；最高风控规则：所有取基金均查 fund_scores）
   const { data: cb } = await supabase
-    .from('fund_scores')
+    .from('v_fund_scores_all')
     .select('c,company')
     .eq('c', data.c)
     .single()

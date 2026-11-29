@@ -665,7 +665,7 @@ async function loadAll() {
     const codes = new Set()
     for (const mid in byModel) (byModel[mid].picks || []).forEach(x => codes.add(x.code))
     if (codes.size) {
-      const { data: fr } = await supabase.from('fund_scores')
+      const { data: fr } = await supabase.from('v_fund_scores_all')
         .select('c,r0w,r1m,r3m,r6m,r1y,r2y,r3y,r5y,r10y,daily_change')
         .in('c', [...codes])
       const map = {}

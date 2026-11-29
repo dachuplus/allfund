@@ -836,7 +836,7 @@ async function loadTagM6(tag) {
     const codesWithOF = codes.map(c => c.endsWith('.OF') ? c : c + '.OF')
     // 2) 取各基金近6月收益并求均值
     const { data: scores } = await supabase
-      .from('fund_scores').select('r6m').in('c', [...codes, ...codesWithOF])
+      .from('v_fund_scores_all').select('r6m').in('c', [...codes, ...codesWithOF])
     if (!scores || scores.length === 0) { tagM6Returns.value = { ...tagM6Returns.value, [name]: null }; return }
     const vals = scores.map(s => s.r6m).filter(v => typeof v === 'number' && !isNaN(v))
     const avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null
@@ -924,7 +924,7 @@ async function loadTagFunds(tag) {
     const allMapCodes = [...new Set(mappings.map(m => m.fund_code).filter(Boolean))]
     const codesWithOF = allMapCodes.map(c => c.endsWith('.OF') ? c : c + '.OF')
     const { data: scores } = await supabase
-      .from('fund_scores')
+      .from('v_fund_scores_all')
       .select('c,n,fund_manager,r1y,k1,fund_scale')
       .in('c', [...allMapCodes, ...codesWithOF])
     const scoreMap = {}

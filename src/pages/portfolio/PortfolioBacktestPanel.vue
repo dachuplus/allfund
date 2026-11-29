@@ -216,7 +216,7 @@ async function load() {
     let scoreMap = {}
     if (supabase) {
       const { data } = await supabase
-        .from('fund_scores')
+        .from('v_fund_scores_all')
         .select('c,name,r1m,r3m,r6m,r1y,r3y,r5y')
         .in('c', codes)
       ;(data || []).forEach(f => { scoreMap[f.c] = f })

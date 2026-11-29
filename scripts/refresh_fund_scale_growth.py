@@ -51,6 +51,7 @@ FAIL_FILE = '/tmp/allfund_scale_growth.failures'
 PROJECT_REF = 'tqhtegazxykkqfcpejky'
 MGMT_API = f'https://api.supabase.com/v1/projects/{PROJECT_REF}/database/query'
 SNAPSHOT_TABLE = 'public.fund_scale_snapshot'
+SCALE_TABLE = 'public.fund_scores_scale'  # 四表拆分后的规模冷表（双写目标）
 
 NEW_COLUMNS = ('fund_scale_prev', 'fund_scale_growth')
 # 上季规模低于 0.2 亿（2000 万元）视为无可比基数：多为次新基金/份额变更，
@@ -134,10 +135,22 @@ def ensure_schema():
               updated_at timestamptz NOT NULL DEFAULT now()
             )''',
         f'GRANT SELECT ON {SNAPSHOT_TABLE} TO anon, authenticated, service_role',
+        # 冷表双写（四表拆分）：规模冷表按 c 主键 UPSERT。CREATE IF NOT EXISTS 之外
+        # 再用 ALTER ADD COLUMN IF NOT EXISTS 幂等确认 3 列存在（兼容早期结构）。
+        f'''CREATE TABLE IF NOT EXISTS {SCALE_TABLE} (
+              c text PRIMARY KEY,
+              fund_scale double precision,
+              fund_scale_prev double precision,
+              fund_scale_growth double precision,
+              updated_at timestamptz NOT NULL DEFAULT now()
+            )''',
+        f'ALTER TABLE {SCALE_TABLE} ADD COLUMN IF NOT EXISTS fund_scale double precision;',
+        f'ALTER TABLE {SCALE_TABLE} ADD COLUMN IF NOT EXISTS fund_scale_prev double precision;',
+        f'ALTER TABLE {SCALE_TABLE} ADD COLUMN IF NOT EXISTS fund_scale_growth double precision;',
     ])
     for stmt in stmts:
         run_sql(stmt, timeout=120)
-    print(f'  ✓ 已确保生产新列与中间表 {SNAPSHOT_TABLE} 存在', flush=True)
+    print(f'  ✓ 已确保生产新列、中间表 {SNAPSHOT_TABLE} 与冷表 {SCALE_TABLE} 存在', flush=True)
 
 
 def clear_snapshot():
@@ -502,6 +515,19 @@ def promote_snapshot(batch_size=2000):
           WHERE f.c = s.c AND s.c IN ({ins}) AND s.fund_scale IS NOT NULL
         """
         run_sql(sql, timeout=300)
+        # 冷表双写（四表拆分）：同一批按 c UPSERT 写 public.fund_scores_scale，
+        # 批大小沿用现有循环（默认 2000/批），值与老表完全同源。
+        run_sql(f"""
+          INSERT INTO {SCALE_TABLE} (c, fund_scale, fund_scale_prev, fund_scale_growth, updated_at)
+          SELECT c, fund_scale, fund_scale_prev, fund_scale_growth, now()
+          FROM {SNAPSHOT_TABLE}
+          WHERE c IN ({ins}) AND fund_scale IS NOT NULL
+          ON CONFLICT (c) DO UPDATE SET
+            fund_scale=EXCLUDED.fund_scale,
+            fund_scale_prev=EXCLUDED.fund_scale_prev,
+            fund_scale_growth=EXCLUDED.fund_scale_growth,
+            updated_at=now()
+        """, timeout=300)
         if idx % 5 == 0 or idx * batch_size >= len(codes):
             print(f'    规模写回批次 {idx}/{(len(codes) + batch_size - 1) // batch_size}', flush=True)
     print('  ✓ 已分批写入生产表 fund_scores', flush=True)

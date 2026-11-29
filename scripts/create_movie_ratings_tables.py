@@ -75,6 +75,17 @@ STATEMENTS = [
       created_at     timestamptz NOT NULL DEFAULT now()
     )
     """,
+    # 按星期分片的进度表：每周 7 片齐全后才允许 promote，防止 1/7 数据覆盖正式表。
+    """
+    CREATE TABLE IF NOT EXISTS public.movie_ratings_shard_progress (
+      week_start date NOT NULL,
+      shard integer NOT NULL CHECK (shard BETWEEN 1 AND 7),
+      rows integer NOT NULL,
+      fetched_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (week_start, shard)
+    )
+    """,
+    "ALTER TABLE public.movie_ratings_shard_progress ENABLE ROW LEVEL SECURITY",
     "CREATE INDEX IF NOT EXISTS idx_movie_ratings_rank ON public.movie_ratings(rank)",
     "CREATE INDEX IF NOT EXISTS idx_movie_ratings_vote ON public.movie_ratings(vote_average DESC)",
     "CREATE INDEX IF NOT EXISTS idx_movie_ratings_year ON public.movie_ratings(year)",

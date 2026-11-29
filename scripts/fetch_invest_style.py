@@ -173,6 +173,17 @@ def batch_update(rows, batch_size=400):
                SET invest_style = v.s, style_period = v.p
                FROM (VALUES {values}) AS v(c,p,s)
                WHERE f.c = v.c;""", timeout=300)
+        # 冷表双写（四表拆分）：按 c UPSERT 写 public.fund_scores_style，
+        # 值顺序 (c, invest_style=s, style_period=p)，与其他列分组互不干扰。
+        style_values = ', '.join(
+            f'({sql_lit(c)},{sql_lit(s)},{sql_lit(p)},now())' for c, p, s in chunk
+        )
+        pg(f"""INSERT INTO public.fund_scores_style (c, invest_style, style_period, updated_at)
+               VALUES {style_values}
+               ON CONFLICT (c) DO UPDATE SET
+                 invest_style=EXCLUDED.invest_style,
+                 style_period=EXCLUDED.style_period,
+                 updated_at=now();""", timeout=300)
         written += len(chunk)
     return written
 

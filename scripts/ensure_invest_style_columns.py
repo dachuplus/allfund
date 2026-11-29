@@ -11,6 +11,9 @@ ensure_invest_style_columns.py — 幂等准备「基金投资风格」所需的
 给 fund_scores 加列后不会自动出现在视图里，必须 DROP + CREATE。
 定义以 scripts/fund_scores_main.sql 为唯一真源。
 
+另：幂等准备冷表 public.fund_scores_style（invest_style/style_period 两列），
+供 fetch_invest_style.py 按 c 双写使用；不影响下面的物化视图重建逻辑。
+
 另外 DROP 残留 _fs_backup：promote_staging.py 用
   CREATE TABLE IF NOT EXISTS _fs_backup (LIKE fund_scores INCLUDING ALL)
   INSERT INTO _fs_backup SELECT * FROM fund_scores
@@ -100,6 +103,19 @@ def main():
             pg(f'ALTER TABLE public.fund_scores ADD COLUMN IF NOT EXISTS {col} {dtype};')
             need_rebuild = True
             print(f'  + 新增 {col} ({dtype}) — {comment}', flush=True)
+
+    # 1.1) 冷表双写（四表拆分）：幂等确保 public.fund_scores_style 及其两列存在。
+    #      fund_scores_split.sql 已建好时 CREATE TABLE IF NOT EXISTS 为空操作，
+    #      这里只补列、不重建物化视图（need_rebuild 不受影响）。
+    pg("""CREATE TABLE IF NOT EXISTS public.fund_scores_style (
+            c text PRIMARY KEY,
+            invest_style text,
+            style_period text,
+            updated_at timestamptz NOT NULL DEFAULT now()
+          )""", timeout=120)
+    for col, _dtype, _comment in NEW_COLUMNS:
+        pg(f'ALTER TABLE public.fund_scores_style ADD COLUMN IF NOT EXISTS {col} text;', timeout=120)
+    print('  ✓ fund_scores_style 冷表及 invest_style/style_period 列已就绪', flush=True)
 
     # 2) 视图列检查：物化视图列是创建时快照，加列后必须重建才会出现新列。
     #    但**只在真的缺列时**重建 —— 每周 CI 无脑 DROP 会让线上「主代码」列表

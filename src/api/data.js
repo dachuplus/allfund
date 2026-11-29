@@ -76,7 +76,7 @@ export async function getCategoryRankInfo(codes) {
   try {
     // ① 取给定基金自身的 (code, 品类, k_all)
     const { data, error } = await supabase
-      .from('fund_scores')
+      .from('v_fund_scores_all')
       .select('c,t1_tt,k_all')
       .in('c', unique)
     if (error || !data) return {}
@@ -97,7 +97,7 @@ export async function getCategoryRankInfo(codes) {
     // ② 一次性拉取这些品类下的全部 (t1_tt, k_all)
     //    失败时降级：返回步骤①的基础信息，rank=null
     const { data: all, error: e2 } = await supabase
-      .from('fund_scores')
+      .from('v_fund_scores_all')
       .select('t1_tt,k_all')
       .in('t1_tt', cats)
     if (e2 || !all) {
@@ -159,7 +159,7 @@ export async function getCategoryRankInfoByScore(codes, scoreCol = 'k1') {
   try {
     // ① 批量取所有基金的 (code, 细分品类 t1_tt, 评分) —— 1 次查询搞定全部基金
     const { data, error } = await supabase
-      .from('fund_scores')
+      .from('v_fund_scores_all')
       .select(`c,t1_tt,${scoreCol}`)
       .in('c', unique)
     if (error || !data) return {}
@@ -184,7 +184,7 @@ export async function getCategoryRankInfoByScore(codes, scoreCol = 'k1') {
     let rankQueryOk = true
     while (true) {
       const { data: page, error: e2 } = await supabase
-        .from('fund_scores')
+        .from('v_fund_scores_all')
         .select(`t1_tt,${scoreCol}`)
         .in('t1_tt', cats)
         .range(from, from + PAGE - 1)
@@ -393,7 +393,7 @@ async function fetchFundScoresImpl(params = {}) {
     // 选中其它份额档或「全部」时回到原表，保留既有份额多选语义。
     const mainOnly = Array.isArray(shareClasses) && shareClasses.length === 1
       && shareClasses[0] === SHARE_CLASS_MAIN && !mainCode
-    const table = mainOnly ? 'fund_scores_main' : 'fund_scores'
+    const table = mainOnly ? 'fund_scores_main' : 'v_fund_scores_all'
     // countOnly 只构造查询串（交给 /api/fs-count 在服务端计数），不在这里发请求：
     // 直接发 PostgREST count=exact 会被 CDN 拦（入站 Prefer 头 502 / 206 响应 502）。
     let query = countOnly
@@ -679,7 +679,7 @@ async function fetchFundCategoriesImpl() {
     const t1Map = new Map()
     let lastCode = ''
     for (let guard = 0; guard < 100; guard++) {
-      let q = supabase.from('fund_scores').select('c,t0,t1_tt')
+      let q = supabase.from('v_fund_scores_all').select('c,t0,t1_tt')
         .order('c', { ascending: true }).limit(BATCH)
       if (lastCode) q = q.gt('c', lastCode)
       const { data, error } = await q

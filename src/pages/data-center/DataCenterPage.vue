@@ -240,6 +240,12 @@
               <td><span class="version-current">当前线上</span></td>
             </tr>
             <tr>
+              <td>v4.0.72</td>
+              <td>2026-11-29</td>
+              <td><code>416b3f2d</code></td>
+              <td><span class="version-history">历史版本（全局单写库收口 + holder-backfill 按周1/7分片）</span></td>
+            </tr>
+            <tr>
               <td>v4.0.71</td>
               <td>2026-11-29</td>
               <td><code>3e1b8f06</code></td>
@@ -739,6 +745,19 @@
             </tr>
           </tbody>
         </table>
+
+        <div class="vd-title">v4.0.73 · 本次变更</div>
+        <div class="vd-row">
+          <span class="vd-key">主要变更</span>
+          <span class="vd-val">
+            <ol class="vd-list">
+              <li><strong>停用 6 列份额/规模变动字段</strong>：<code>sub_purchase</code> / <code>sub_redemption</code> / <code>net_sub_share</code> / <code>total_share_end</code> / <code>net_asset_end</code> / <code>nav_change_rate</code>，fundf10 的 gmbd 接口不再抓取写入。</li>
+              <li><strong>评分表拆分 + 读视图</strong>：按列组拆分为 <code>fund_scores_core</code> / <code>fund_scores_scale</code> / <code>fund_scores_allocation</code> / <code>fund_scores_style</code> 四张新表，并新增读视图 <code>v_fund_scores_all</code>（列名与原表一一对应，另提供 <code>n AS name</code>、<code>t1_tt AS t2</code> 兼容别名）。</li>
+              <li><strong>前端切读视图</strong>：所有 <code>.from('fund_scores')</code> 统一改为 <code>.from('v_fund_scores_all')</code>；原 <code>fund_scores</code> 表保留用于回滚，回滚只需把视图名改回原表。</li>
+              <li><strong>电影评分按星期分片</strong>：TMDB Top1万 抓取按北京时间星期几分为 1/7 分片，本周 <strong>7 片齐全</strong>后校验并单事务切正式表，避免 1/7 数据覆盖正式表。</li>
+            </ol>
+          </span>
+        </div>
 
         <div class="vd-title">v4.0.11 · 2026-10-01（当前线上）</div>
         <div class="vd-row"><span class="vd-key">package.json</span><span class="vd-val"><code>version: 4.0.11</code></span></div>
@@ -1706,7 +1725,7 @@
           <tr><td>⑦</td><td>股票组合周度收益记录</td><td>内部 stock_scores</td><td><code>record_stock_pk_monthly_returns.py</code></td><td>append 历史表（PK 幂等，不覆盖）</td></tr>
           <tr><td>⑧</td><td>定投 PE 历史缓存</td><td>同源边缘函数 <code>/api/dtip-pe-sync</code>（7 指数全量 PE 日史）</td><td><code>dtip_pe_sync.py</code></td><td>增量 append（ON CONFLICT DO NOTHING）</td></tr>
           <tr><td>⑨</td><td>基金规模增长（上季/当季/增长%）</td><td>天天基金 pingzhongdata（主体合并口径）</td><td><code>refresh_fund_scale_growth.py</code></td><td>fund_scale_snapshot → 校验 → 分批 promote；增长率 = (当季−上季)/上季，权威三列在评分切换时以备份优先保护</td></tr>
-          <tr><td>⑩</td><td>资产配置 + 季度评分（最重）</td><td>东财 fundf10 <code>FundArchivesDatas.aspx</code> / gmbd / cyrjg / zcpz</td><td><code>fetch_fund_allocation.py</code> 等（8+8 分片，max-parallel 2）</td><td>fund_scores_staging → test 镜像 → 生产（COALESCE 保护）；刷 main 视图</td></tr>
+          <tr><td>⑩</td><td>资产配置 + 季度评分（最重）</td><td>东财 fundf10 <code>FundArchivesDatas.aspx</code> / cyrjg / zcpz（gmbd 已停用）</td><td><code>fetch_fund_allocation.py</code> 等（8+8 分片，max-parallel 2）</td><td>fund_scores_staging → test 镜像 → 生产（COALESCE 保护）；刷 main 视图</td></tr>
           <tr><td>⑪</td><td>热门标签-基金映射</td><td>东财 ZTJJ 板块清单</td><td><code>tag_sync_daily.py</code></td><td>fund_tag_funds_staging → 校验 → 单事务落地（advisory lock）</td></tr>
           <tr><td>⑫</td><td>投顾产品每日更新</td><td>东财 WJLC GSRankList</td><td><code>fetch_tougu_products.py</code></td><td>每日，增量写库</td></tr>
           <tr><td>⑬</td><td>宏观历史日更</td><td>akshare==1.20.1（bond_zh_us_rate 等）</td><td><code>refresh_macro_history.py --to-staging / --promote</code></td><td>staging → 校验 → 增量 promote</td></tr>
@@ -2220,28 +2239,6 @@
       </div>
 
       <div class="api-item">
-        <h3 class="api-name">14. fundf10 — 规模变动(gmbd)</h3>
-        <table class="api-meta-table">
-          <tr><td class="meta-label">接口地址</td><td><code>https://fundf10.eastmoney.com/FundArchivesDatas.aspx?type=gmbd&amp;code={基金代码}</code></td></tr>
-          <tr><td class="meta-label">方法</td><td>GET（解析返回 JSONP 中的 <code>content</code> HTML 表格，取最新一行）</td></tr>
-          <tr><td class="meta-label">用途</td><td>抓取基金最新报告期份额/净资产规模变动</td></tr>
-          <tr><td class="meta-label">使用文件</td><td><code>scripts/fetch_fund_allocation.py</code></td></tr>
-        </table>
-        <p class="api-subtitle">返回字段（写入 fund_scores）</p>
-        <table class="field-table">
-          <thead><tr><th>字段</th><th>含义</th><th>单位</th></tr></thead>
-          <tbody>
-            <tr><td>sub_purchase</td><td>期间申购总份额</td><td>亿份</td></tr>
-            <tr><td>sub_redemption</td><td>期间赎回总份额</td><td>亿份</td></tr>
-            <tr><td>net_sub_share</td><td>期间净申购份额（=申购-赎回）</td><td>亿份</td></tr>
-            <tr><td>total_share_end</td><td>期末总份额</td><td>亿份</td></tr>
-            <tr><td>net_asset_end</td><td>期末净资产</td><td>亿元</td></tr>
-            <tr><td>nav_change_rate</td><td>净资产变动率</td><td>%</td></tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div class="api-item">
         <h3 class="api-name">15. fundf10 — 持有人结构(cyrjg)</h3>
         <table class="api-meta-table">
           <tr><td class="meta-label">接口地址</td><td><code>https://fundf10.eastmoney.com/FundArchivesDatas.aspx?type=cyrjg&amp;code={基金代码}</code></td></tr>
@@ -2258,7 +2255,7 @@
             <tr><td>internal_hold_pct</td><td>内部持有比例（基金公司/高管/员工）</td><td>%</td></tr>
           </tbody>
         </table>
-        <p class="api-note">⚠️ zcpz 页面需用<b>裸基金代码</b>（去掉 .OF）；gmbd/cyrjg 的 FundArchivesDatas 接口对带 .OF 后缀的代码兼容。三类数据按「接口拉取 → fund_scores_staging → fund_scores_test 验证 → fund_scores 生产」三级流水线入库，每日增量更新。</p>
+        <p class="api-note">⚠️ zcpz 页面需用<b>裸基金代码</b>（去掉 .OF）；cyrjg 的 FundArchivesDatas 接口对带 .OF 后缀的代码兼容。两类数据按「接口拉取 → fund_scores_staging → fund_scores_test 验证 → fund_scores 生产」三级流水线入库，每日增量更新。</p>
       </div>
 
       <!-- 指数估值数据源（定投助手） -->
@@ -2545,7 +2542,6 @@
           <tr><td>11</td><td>akshare</td><td>上证指数历史日线</td><td>库调用</td></tr>
           <tr><td>12</td><td>Supabase</td><td>数据库 + SQL + 代理函数</td><td>REST/SQL</td></tr>
           <tr><td>13</td><td>fundf10 (zcpz)</td><td>资产配置（股票/债券/现金占比）</td><td>GET</td></tr>
-          <tr><td>14</td><td>fundf10 (gmbd)</td><td>规模变动（申购/赎回/净申购/期末份额/净资产/变动率）</td><td>GET</td></tr>
           <tr><td>15</td><td>fundf10 (cyrjg)</td><td>持有人结构（机构/个人/内部持有比例）</td><td>GET</td></tr>
           <tr><td>16</td><td>csindex indexCsiDsPe（经 /api/csi-pe 边缘函数）</td><td>中证官方 PE-TTM 日史 + 全史/5年/3年分位（定投助手估值，7/7 覆盖）</td><td>GET</td></tr>
           <tr><td>17</td><td>push2 stock/get（指数 secid）</td><td>指数实时行情（7 指数点位/名称，中证2000 为 2.932000）</td><td>GET</td></tr>

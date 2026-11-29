@@ -113,7 +113,7 @@ async function doSearch() {
   try {
     const safe = escapeLike(q)
     const { data, error } = await supabase
-      .from('fund_scores')
+      .from('v_fund_scores_all')
       .select('c,name,t0')
       .or(`name.ilike.%${safe}%,c.ilike.%${safe}%`)
       .limit(20)
@@ -134,7 +134,7 @@ async function addFund(item) {
   if (selected.value.length >= MAX) return
   if (selected.value.some((s) => s.c === item.c)) return
   const { data, error } = await supabase
-    .from('fund_scores')
+    .from('v_fund_scores_all')
     .select('c,name,t0,k_all,r1m,r3m,r6m,r1y,r3y,r5y,daily_change')
     .eq('c', item.c)
     .single()

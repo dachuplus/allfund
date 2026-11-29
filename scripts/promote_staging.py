@@ -53,7 +53,7 @@ PROMOTE_COLS = (
     'share_scale,custody_fee,sale_fee,found_date,ytd,r0w,r1m,r3m,r6m,r1y,r2y,r3y,r5y,'
     'r7y,r10y,return_all,dd1y,dd2y,dd3y,dd5y,sr1y,sr2y,sr3y,sr5y,'
     'k0w,k1m,k3m,k6m,k1,k2,k3,k5,k_all,score_grade,'
-    'stock_pct,bond_pct,cash_pct,sub_purchase,sub_redemption,net_sub_share,total_share_end,net_asset_end,nav_change_rate,inst_hold_pct,indiv_hold_pct,internal_hold_pct'
+    'stock_pct,bond_pct,cash_pct,inst_hold_pct,indiv_hold_pct,internal_hold_pct'
 )
 
 # 数据源全量主列表（东方财富，权威全集口径，reconcile 同源）
@@ -505,9 +505,8 @@ def main():
     print(f'  ✓ 货币型评分: {hb_after["scored"]}/{hb_after["tot"]} 有 k_all', flush=True)
 
     # ── 2.2 保护配置/规模/持有人列 + 基本信息列：用备份恢复非空值 ─────────
-    print('\n[2.2] 保护配置类 12 列 + 基本信息 8 列（COALESCE 备份回填）', flush=True)
-    _alloc_cols = ['stock_pct', 'bond_pct', 'cash_pct', 'sub_purchase', 'sub_redemption',
-                   'net_sub_share', 'total_share_end', 'net_asset_end', 'nav_change_rate',
+    print('\n[2.2] 保护配置/持有人 6 列 + 基本信息 8 列（COALESCE 备份回填）', flush=True)
+    _alloc_cols = ['stock_pct', 'bond_pct', 'cash_pct',
                    'inst_hold_pct', 'indiv_hold_pct', 'internal_hold_pct',
                    'fund_manager', 'manage_fee', 'company',
                    'found_date', 'share_scale', 'custody_fee', 'sale_fee',

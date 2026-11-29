@@ -91,7 +91,7 @@ async function fetchScores() {
   if (supabase) {
     try {
       const { data, error } = await supabase
-        .from('fund_scores')
+        .from('v_fund_scores_all')
         .select('c,name,t0,k_all,score_grade,r1m,r3m,r6m,r1y,r3y,r5y')
         .in('c', codes)
 

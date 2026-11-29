@@ -1,20 +1,19 @@
 #!/usr/bin/env python3
 """
-fetch_fund_allocation.py — 抓取基金资产配置 / 规模变动 / 持有人结构数据
+fetch_fund_allocation.py — 抓取基金资产配置 / 持有人结构数据
 
 三级流水线（与项目最高风控规则一致）：
-  接口拉取 → fund_scores_staging（写入 12 列）→ fund_scores_test（验证镜像）
+  接口拉取 → fund_scores_staging（写入 6 列）→ fund_scores_test（验证镜像）
   → fund_scores（生产，--to-prod 手动确认后合并）
 
 数据源：
   1. zcpz（资产配置明细）— 页面内嵌 chartData 变量
      → stock_pct(股票占比%), bond_pct(债券占比%), cash_pct(现金占比%)
-  2. gmbd（份额/净资产规模变动）— FundArchivesDatas API
-     → sub_purchase(期间申购亿份), sub_redemption(期间赎回亿份),
-       net_sub_share(净申购亿份), total_share_end(期末总份额亿份),
-       net_asset_end(期末净资产亿元), nav_change_rate(净资产变动率)
-  3. cyrjg（持有人结构）— FundArchivesDatas API
+  2. cyrjg（持有人结构）— FundArchivesDatas API
      → inst_hold_pct(机构持有%), indiv_hold_pct(个人持有%), internal_hold_pct(内部持有%)
+
+注（2026-11-29）：份额/规模变动 6 列（gmbd）已停用，不再抓取、不再写入。
+冷表双写：写老 fund_scores 的同时，按 c UPSERT 写 public.fund_scores_allocation。
 
 用法：
   # 每日增量（写入 staging + 镜像 test，不碰生产）：
@@ -61,15 +60,13 @@ if not PAT:
 
 MGMT_API = 'https://api.supabase.com/v1/projects/tqhtegazxykkqfcpejky/database/query'
 
-# ── 12 个新列 ──────────────────────────────────────────────────────
+# ── 6 个新列（资产配置 3 + 持有人结构 3；gmbd 6 列已停用）─────────
 ALLOC_COLS = [
     'stock_pct', 'bond_pct', 'cash_pct',
-    'sub_purchase', 'sub_redemption', 'net_sub_share',
-    'total_share_end', 'net_asset_end', 'nav_change_rate',
     'inst_hold_pct', 'indiv_hold_pct', 'internal_hold_pct',
 ]
 
-# 三个目标表都确保有这 12 列（staging 通过 CREATE LIKE 继承，但显式 ALTER 双保险）
+# 三个目标表都确保有这 6 列（staging 通过 CREATE LIKE 继承，但显式 ALTER 双保险）
 NEW_COLUMNS = ""
 for _t in ('fund_scores', 'fund_scores_staging', 'fund_scores_test'):
     for _c in ALLOC_COLS:
@@ -111,6 +108,25 @@ def _flush_prod(batch_results):
         pg(sql, timeout=300)
     except Exception as e:
         print(f'  [WARN] 本批生产合并失败（下批/下次重试）: {e}', flush=True)
+
+    # 冷表双写（四表拆分）：老表继续 COALESCE 保护，新表按 c UPSERT 覆盖 6 列。
+    # 批大小沿用调用方现有逻辑（每批 batch_results，默认 50 只）。
+    try:
+        alloc_vals = []
+        for code, data in batch_results:
+            safe = code.replace("'", "''")
+            parts = [f"'{safe}'"]
+            for col in ALLOC_COLS:
+                v = data.get(col)
+                parts.append('NULL' if v is None else str(v))
+            parts.append('now()')
+            alloc_vals.append('(' + ', '.join(parts) + ')')
+        alloc_set = ', '.join(f'{c}=COALESCE(EXCLUDED.{c}, public.fund_scores_allocation.{c})' for c in ALLOC_COLS)
+        pg(f'INSERT INTO public.fund_scores_allocation (c, {cols_sql}, updated_at) '
+           f'VALUES {", ".join(alloc_vals)} '
+           f'ON CONFLICT(c) DO UPDATE SET {alloc_set}, updated_at=now()', timeout=300)
+    except Exception as e:
+        print(f'  [WARN] 本批 allocation 冷表双写失败（下批/下次重试）: {e}', flush=True)
 
 
 # ── 数据抓取函数 ────────────────────────────────────────────────────
@@ -283,7 +299,7 @@ def fetch_cyrjg(code):
 
 # ── 主流程 ──────────────────────────────────────────────────────────
 def main():
-    parser = argparse.ArgumentParser(description='抓取基金配置/规模/持有人数据（三级流水线）')
+    parser = argparse.ArgumentParser(description='抓取基金配置/持有人数据（三级流水线）')
     parser.add_argument('--dry-run', action='store_true', help='仅测试单只基金 (000001)，不写库')
     parser.add_argument('--force', action='store_true', help='全量抓取（忽略已存在的数据）')
     parser.add_argument('--to-prod', action='store_true', help='抓取后把 fund_scores_test 合并进 fund_scores 生产表')
@@ -305,17 +321,17 @@ def main():
     tmp_table = f'_alloc_tmp_{args.shard}' if args.shard is not None else '_alloc_tmp'
 
     print('=' * 64, flush=True)
-    print(' 基金配置/规模/持有人数据 ETL（staging → test → prod）', flush=True)
+    print(' 基金配置/持有人数据 ETL（staging → test → prod）', flush=True)
     print('=' * 64, flush=True)
 
-    # 1. 确保三张表都有 12 个新列
+    # 1. 确保三张表都有 6 个新列
     #    分片模式下 8 个 job 并发跑本步，ALTER IF NOT EXISTS 可能因竞态报
     #    "column already exists"，此时列其实已存在，故分片模式降级为告警不退出；
     #    非分片模式仍严格退出（列缺失会导致后续 UPDATE 失败）。
-    print('\n[1] 确保 12 列存在于 fund_scores / staging / test...', flush=True)
+    print('\n[1] 确保 6 列存在于 fund_scores / staging / test...', flush=True)
     try:
         pg(NEW_COLUMNS, timeout=120)
-        print('  ✓ ALTER TABLE 完成（12 列 × 3 表）', flush=True)
+        print('  ✓ ALTER TABLE 完成（6 列 × 3 表）', flush=True)
     except Exception as e:
         if args.shard is not None:
             print(f'  [WARN] ALTER TABLE 竞态（分片模式忽略）: {e}', flush=True)
@@ -328,8 +344,6 @@ def main():
         print(f'\n[DRY-RUN] 测试基金 {code}', flush=True)
         zcpz = fetch_zcpz(code)
         print(f'  zcpz (资产配置): {zcpz}', flush=True)
-        gmbd = fetch_gmbd(code)
-        print(f'  gmbd (规模变动): {gmbd}', flush=True)
         cyrjg = fetch_cyrjg(code)
         print(f'  cyrjg (持有人结构): {cyrjg}', flush=True)
         print('\n✅ DRY-RUN 完成，未写入任何数据', flush=True)
@@ -362,7 +376,7 @@ def main():
     # 3. 逐批抓取
     batch_size = args.batch_size
     results = {}  # code -> merged dict
-    stats = {'ok': 0, 'zcpz_ok': 0, 'gmbd_ok': 0, 'cyrjg_ok': 0, 'fail': 0, 'empty': 0}
+    stats = {'ok': 0, 'zcpz_ok': 0, 'cyrjg_ok': 0, 'fail': 0, 'empty': 0}
 
     print(f'\n[3] 开始抓取（batch={batch_size}, delay={args.delay}s）...', flush=True)
     for start_idx in range(0, len(todo), batch_size):
@@ -380,18 +394,6 @@ def main():
                     row_data['bond_pct'] = z['bond_pct']
                     row_data['cash_pct'] = z['cash_pct']
                     stats['zcpz_ok'] += 1
-            except Exception:
-                pass
-            try:
-                g = fetch_gmbd(code)
-                if g and g.get('sub_purchase') is not None:
-                    row_data['sub_purchase'] = g['sub_purchase']
-                    row_data['sub_redemption'] = g['sub_redemption']
-                    row_data['net_sub_share'] = g['net_sub_share']
-                    row_data['total_share_end'] = g['total_share_end']
-                    row_data['net_asset_end'] = g['net_asset_end']
-                    row_data['nav_change_rate'] = g['nav_change_rate']
-                    stats['gmbd_ok'] += 1
             except Exception:
                 pass
             try:
@@ -413,7 +415,7 @@ def main():
 
         done = min(start_idx + batch_size, len(todo))
         print(f'  [{batch_num}/{total_batches}] 已处理 {done}/{len(todo)} '
-              f'(成功:{stats["ok"]} 空值:{stats["empty"]} zcpz:{stats["zcpz_ok"]} gmbd:{stats["gmbd_ok"]} cyrjg:{stats["cyrjg_ok"]})', flush=True)
+              f'(成功:{stats["ok"]} 空值:{stats["empty"]} zcpz:{stats["zcpz_ok"]} cyrjg:{stats["cyrjg_ok"]})', flush=True)
         # 增量直写生产（--to-prod）：每批完成立即合并，打破「超时丢批→次日重抓」死亡螺旋
         if args.to_prod and batch_results:
             _flush_prod(list(batch_results.items()))
@@ -474,13 +476,11 @@ def main():
     check = pg(f"""
         SELECT count(*) AS total,
                count(stock_pct) AS has_zcpz,
-               count(sub_purchase) AS has_gmbd,
                count(inst_hold_pct) AS has_cyrjg
         FROM fund_scores_test
     """)[0]
     print(f'  fund_scores_test 总数: {check["total"]}')
     print(f'  有资产配置(zcpz): {check["has_zcpz"]} ({check["has_zcpz"]/max(check["total"],1)*100:.1f}%)')
-    print(f'  有规模变动(gmbd): {check["has_gmbd"]} ({check["has_gmbd"]/max(check["total"],1)*100:.1f}%)')
     print(f'  有持有人结构(cyrjg): {check["has_cyrjg"]} ({check["has_cyrjg"]/max(check["total"],1)*100:.1f}%)')
 
     # 8. 可选：合并进生产
@@ -488,15 +488,19 @@ def main():
         print(f'\n[8] 合并 {tmp_table} → fund_scores（生产，COALESCE 保护）...', flush=True)
         set_clause_p = ', '.join([f'{c} = COALESCE(t.{c}, f.{c})' for c in ALLOC_COLS])
         pg(f'UPDATE fund_scores f SET {set_clause_p} FROM {tmp_table} t WHERE f.c = t.c', timeout=600)
+        # 冷表双写（四表拆分）：最终生产合并时同步按 c UPSERT 到 public.fund_scores_allocation。
+        alloc_set = ', '.join(f'{c}=COALESCE(EXCLUDED.{c}, public.fund_scores_allocation.{c})' for c in ALLOC_COLS)
+        pg(f'INSERT INTO public.fund_scores_allocation (c, {cols_sql}, updated_at) '
+           f'SELECT c, {cols_sql}, now() FROM {tmp_table} '
+           f'ON CONFLICT(c) DO UPDATE SET {alloc_set}, updated_at=now()', timeout=600)
         prod_check = pg(f"""
             SELECT count(*) AS total,
                    count(stock_pct) AS has_zcpz,
-                   count(sub_purchase) AS has_gmbd,
                    count(inst_hold_pct) AS has_cyrjg
             FROM fund_scores
         """)[0]
         print(f'  ✓ 生产表已合并。fund_scores: 总数 {prod_check["total"]} | '
-              f'zcpz {prod_check["has_zcpz"]} | gmbd {prod_check["has_gmbd"]} | cyrjg {prod_check["has_cyrjg"]}')
+              f'zcpz {prod_check["has_zcpz"]} | cyrjg {prod_check["has_cyrjg"]}')
     else:
         print('\n[8] 未指定 --to-prod：数据已写入 staging + test，生产表未改动。')
         print('    确认无误后运行: python3 scripts/fetch_fund_allocation.py --to-prod', flush=True)

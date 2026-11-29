@@ -140,11 +140,27 @@ def batch_update(updates):
     sql = f'UPDATE public.fund_scores SET "fund_scale" = CASE c {when} END WHERE c IN ({ins})'
     try:
         r = requests.post(MGMT_URL, headers=MGMT_HEADERS, timeout=180, json={"query": sql})
-        if r.status_code in (200, 201):
-            return len(updates)
+        if r.status_code not in (200, 201):
+            print(f"  [ERR] batch update 失败 HTTP {r.status_code}: {r.text[:200]}")
+            return 0
     except Exception as e:
         print(f"  [ERR] batch update 异常: {e}")
-    return 0
+        return 0
+    # 冷表双写（四表拆分）：老表 UPDATE 成功后，按 c UPSERT 写 public.fund_scores_scale
+    # 的 fund_scale 列（不动 fund_scale_prev / fund_scale_growth，它们是另一条权威流水线）。
+    scale_vals = ", ".join(
+        f"('{u['c'].replace(chr(39), chr(39)*2)}', {u['v']}, now())" for u in updates)
+    scale_sql = (
+        'INSERT INTO public.fund_scores_scale (c, fund_scale, updated_at) VALUES ' + scale_vals + ' '
+        'ON CONFLICT (c) DO UPDATE SET fund_scale=EXCLUDED.fund_scale, updated_at=now()'
+    )
+    try:
+        r = requests.post(MGMT_URL, headers=MGMT_HEADERS, timeout=180, json={"query": scale_sql})
+        if r.status_code not in (200, 201):
+            print(f"  [WARN] 冷表双写失败 HTTP {r.status_code}: {r.text[:200]}")
+    except Exception as e:
+        print(f"  [WARN] 冷表双写异常: {e}")
+    return len(updates)
 
 
 def load_progress():
