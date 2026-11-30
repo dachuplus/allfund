@@ -240,6 +240,12 @@
               <td><span class="version-current">当前线上</span></td>
             </tr>
             <tr>
+              <td>v4.0.75</td>
+              <td>2026-11-29</td>
+              <td><code>d7e6087f</code></td>
+              <td><span class="version-history">历史版本（公众号署名按账号区分：小厨 / 大厨）</span></td>
+            </tr>
+            <tr>
               <td>v4.0.74</td>
               <td>2026-11-29</td>
               <td><code>b6bdab3f</code></td>
@@ -758,7 +764,18 @@
           </tbody>
         </table>
 
-        <div class="vd-title">v4.0.75 · 本次变更</div>
+        <div class="vd-title">v4.0.76 · 本次变更</div>
+        <div class="vd-row">
+          <span class="vd-key">主要变更</span>
+          <span class="vd-val">
+            <ol class="vd-list">
+              <li><strong>分片抓取改严格单路</strong>：<code>update-allocation-quarterly.yml</code> 的 <code>allocation-shard</code> 与 <code>quarterly-shard</code> 两条 8 片链，<code>max-parallel</code> 从 2 改为 <strong>1</strong>，一次只抓 1 片。两链本身已串行，调度中心 25 个 job 之间也仍是单链，因此夜间抓取与写库均为单任务。</li>
+              <li><strong>代价</strong>：分片链总时长会增加；代价是避免多片同时打第三方接口与生产库。job 内脚本自身的 <code>--workers</code> 并发未改（属于单任务内部并行）。</li>
+            </ol>
+          </span>
+        </div>
+
+        <div class="vd-title">v4.0.75 · 2026-11-29（历史）</div>
         <div class="vd-row">
           <span class="vd-key">主要变更</span>
           <span class="vd-val">

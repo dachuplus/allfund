@@ -204,7 +204,7 @@ jobs:
       from_orchestrator: true
     secrets: inherit
 
-  # ⑩ 资产配置/季度评分（最重，8+8 分片已限 max-parallel:2）+ 刷视图
+  # ⑩ 资产配置/季度评分（最重，8+8 分片已限 max-parallel:1 严格单抓取）+ 刷视图
   allocation-quarterly:
     if: ${{ !cancelled() && needs['dispatch-queue-gate'].result == 'success' && needs['fund-scale-growth'].result != 'failure' && needs['fund-scale-growth'].result != 'cancelled' && (github.event.inputs.only_task == '' || github.event.inputs.only_task == 'all' || github.event.inputs.only_task == 'allocation-quarterly') }}
     needs: [dispatch-queue-gate, fund-scale-growth]

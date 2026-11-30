@@ -32,7 +32,7 @@ on:
   # 原 22:30 与流水线 A（21:30，实测常跑 49~70 分钟）尾部重叠，且本流水线
   # allocation-shard(8片)+quarterly-shard(8片) 曾无依赖同时启动，峰值 16 个 job
   # 并发直写生产库，实测打满免费实例导致整库 PGRST002 / 页面无数据。
-  # 现移到凌晨空闲段，并给两条分片链加 max-parallel:2 + 串行依赖，峰值降到 2。
+  # 现移到凌晨空闲段，并给两条分片链加 max-parallel:1 + 串行依赖，峰值降到 1（2026-11-30 严格单抓取）。
   # 数据口径、抓取范围、写入逻辑均不变，仅改调度与并发。
   # 统一调度（2026-11-28）：独立 schedule 停用，改由 data-center-orchestrator.yml 串行触发。
   # schedule:
@@ -87,8 +87,9 @@ jobs:
     continue-on-error: true
     strategy:
       # 减负 B2（2026-11-27）：原 8 片同时直写生产库，与 quarterly-shard 叠加峰值 16 并发，
-      # 打满免费实例。max-parallel:2 限制同时最多 2 片（分片数/数据口径不变，只是排队跑）。
-      max-parallel: 2
+      # 打满免费实例。2026-11-30 用户要求严格单抓取：max-parallel=1，一次只跑 1 片。
+      # 分片数/数据口径不变，只是排队跑；代价是分片链总时长增加。
+      max-parallel: 1
       matrix:
         shard: [0, 1, 2, 3, 4, 5, 6, 7]
     env:
@@ -195,13 +196,14 @@ jobs:
     if: ${{ inputs.from_orchestrator }}
     # 减负 B2（2026-11-27）：原无 needs，与 allocation-shard 同时启动，两条 8 片链
     # 合计 16 job 并发直写生产库，是打满免费实例的主因。现改为等 holder-backfill
-    # 完成后再跑，两条分片链串行；max-parallel:2 再限制本链并发。数据口径不变。
+    # 完成后再跑，两条分片链串行。2026-11-30 用户要求严格单抓取：max-parallel=1。
+    # 数据口径不变，只是排队跑；代价是分片链总时长增加。
     needs: [holder-backfill]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     continue-on-error: true
     strategy:
-      max-parallel: 2
+      max-parallel: 1
       matrix:
         shard: [0, 1, 2, 3, 4, 5, 6, 7]
     env:
