@@ -1,0 +1,64 @@
+name: 传媒研究看板 · 指数涨跌幅（调度中心）
+
+# 数据源：东财行情历史（沪深300 / 创业板指 / 申万传媒）
+# 抓数铁律：抓取 → media_dashboard_staging → 校验 → 写 media_dashboard 控制页。
+# 只覆盖能稳定抓到的指数行，其余手工字段从生产表读回后原样合并。
+# 独立 schedule 停用，统一由 data-center-orchestrator.yml 串行触发。
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      from_orchestrator:
+        description: '仅由调度中心调用时置 true；手动触发自动转交调度中心排队'
+        type: boolean
+        default: false
+  repository_dispatch:
+
+env:
+  PYTHONUNBUFFERED: '1'
+
+jobs:
+  delegate-to-orchestrator:
+    if: ${{ !inputs.from_orchestrator }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: 转交调度中心排队
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TASK: media-dashboard
+        run: |
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -X POST \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${REPO}/actions/workflows/data-center-orchestrator.yml/dispatches" \
+            -d "{\"ref\":\"main\",\"inputs\":{\"only_task\":\"${TASK}\"}}")
+          if [ "$status" != "204" ]; then echo "转交调度中心失败：HTTP $status"; exit 1; fi
+          echo "已转交调度中心：only_task=${TASK}（本 workflow 不直接写生产）"
+
+  media-dashboard:
+    if: ${{ inputs.from_orchestrator }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SUPABASE_MGMT_TOKEN: ${{ secrets.SUPABASE_MGMT_TOKEN }}
+      SUPABASE_PAT: ${{ secrets.SUPABASE_PAT }}
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 安装依赖
+        run: pip install psycopg2-binary requests
+
+      - name: 抓取控制页指数涨跌幅（staging → 校验 → 生产）
+        run: python scripts/fetch_media_dashboard.py

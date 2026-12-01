@@ -86,6 +86,11 @@
       <YuwenGushiwenPanel v-else />
     </div>
 
+    <!-- 看板二级 Tab：传媒研究看板（8 张 sheet，判断集中在 Sheet 7） -->
+    <div v-else-if="category === 'dashboard'">
+      <MediaDashboardPanel />
+    </div>
+
     <!-- 影视二级 Tab：影视观看榜（9+1电视剧评分框架） -->
     <div v-else-if="category === 'film'">
       <RankBoard
@@ -254,6 +259,7 @@ import BaseConverterTool from '../../components/tools/BaseConverterTool.vue'
 import BaseCalculatorTool from '../../components/tools/BaseCalculatorTool.vue'
 import RankBoard from '../../components/rank/RankBoard.vue'
 import MovieRatingPanel from '../../components/film/MovieRatingPanel.vue'
+import MediaDashboardPanel from '../../components/film/MediaDashboardPanel.vue'
 import MustEatBoard from '../../components/rank/MustEatBoard.vue'
 import AsciiTable from '../../components/xinao/AsciiTable.vue'
 import { FILM_RANK, FILM_DIMS } from '../../data/filmRank.js'
@@ -297,11 +303,12 @@ const { featureEnabled } = useFeatureFlags()
 const isBlogMode = computed(() => route.meta?.tab === 'blog')
 // 二级分类导航：
 //  - 博客模式（/blog 路由）：仅「博客」一个分类（独立一级 Tab）
-//  - 娱乐模式（/content 路由）：影视 / 美食 / 工具 / 游戏 / 奥数 / 语文 / 英文 / 信奥（不再含博客）
-const category = ref(isBlogMode.value ? 'blog' : 'film')
+//  - 娱乐模式（/content 路由）：看板 / 影视 / 评分 / 美食 / 工具 / 游戏 / 奥数 / 语文 / 英文 / 信奥
+const category = ref(isBlogMode.value ? 'blog' : 'dashboard')
 const categories = computed(() => isBlogMode.value
   ? [{ key: 'blog', label: '博客', feature: 'content-blog' }]
   : [
+      { key: 'dashboard', label: '看板', feature: 'content-dashboard' },
       { key: 'film', label: '影视', feature: 'content-film' },
       { key: 'rating', label: '评分', feature: 'content-rating' },
       { key: 'food', label: '美食', feature: 'content-food' },

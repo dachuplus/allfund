@@ -80,6 +80,7 @@ on:
           - refresh-fund-scale-quarterly
           - news-spa-crawl
           - toujiao-crawl
+          - media-dashboard
           - sunday-gate
           - invest-style
           - movie-ratings-weekly
@@ -344,9 +345,18 @@ jobs:
       from_orchestrator: true
     secrets: inherit
 
+  # ⑳ 传媒研究看板控制页指数涨跌幅（东财行情 → staging → 校验 → 生产）
+  media-dashboard:
+    needs: [dispatch-queue-gate, toujiao-crawl]
+    if: ${{ !cancelled() && needs['dispatch-queue-gate'].result == 'success' && needs['toujiao-crawl'].result != 'failure' && needs['toujiao-crawl'].result != 'cancelled' && (github.event.inputs.only_task == '' || github.event.inputs.only_task == 'all' || github.event.inputs.only_task == 'media-dashboard') }}
+    uses: ./.github/workflows/media-dashboard-weekly.yml
+    with:
+      from_orchestrator: true
+    secrets: inherit
+
   # ── 日期门控：恒放行（原周日）────────────────────────────────────────
   sunday-gate:
-    needs: [dispatch-queue-gate, toujiao-crawl]
+    needs: [dispatch-queue-gate, media-dashboard]
     if: ${{ !cancelled() && needs['dispatch-queue-gate'].result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -402,7 +412,7 @@ jobs:
             fund-scale-growth, allocation-quarterly, tag-funds, tougu-daily,
             macro-history, monday-gate, dtip-weekly, stock-pk-weekly, monthly-gate,
             ai-pk-monthly, quarterly-gate, refresh-fund-scale-quarterly,
-            news-spa-crawl, toujiao-crawl, invest-style, movie-ratings-weekly]
+            news-spa-crawl, toujiao-crawl, media-dashboard, invest-style, movie-ratings-weekly]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 30

@@ -240,6 +240,12 @@
               <td><span class="version-current">当前线上</span></td>
             </tr>
             <tr>
+              <td>v4.0.76</td>
+              <td>2026-11-30</td>
+              <td><code>aef5a039</code></td>
+              <td><span class="version-history">历史版本（分片抓取改严格单路 max-parallel=1）</span></td>
+            </tr>
+            <tr>
               <td>v4.0.75</td>
               <td>2026-11-29</td>
               <td><code>d7e6087f</code></td>
@@ -764,12 +770,24 @@
           </tbody>
         </table>
 
-        <div class="vd-title">v4.0.76 · 本次变更</div>
+        <div class="vd-title">v4.0.77 · 本次变更</div>
         <div class="vd-row">
           <span class="vd-key">主要变更</span>
           <span class="vd-val">
             <ol class="vd-list">
-              <li><strong>分片抓取改严格单路</strong>：<code>update-allocation-quarterly.yml</code> 的 <code>allocation-shard</code> 与 <code>quarterly-shard</code> 两条 8 片链，<code>max-parallel</code> 从 2 改为 <strong>1</strong>，一次只抓 1 片。两链本身已串行，调度中心 25 个 job 之间也仍是单链，因此夜间抓取与写库均为单任务。</li>
+              <li><strong>娱乐新增「看板」tab</strong>：位于「影视」之前，含控制页 / 宏观与政策 / 游戏 / 影视院线 / 广告营销 / 出版 / 数字媒体与微短剧 / 公司跟踪 + 决策日志共 8 张 sheet。</li>
+              <li><strong>字段纪律写进真源</strong>：Sheet 1–6 只填数字和文件标题，主观词软提示；口径一年不改、季度字段瘦身；申万传媒二级分类只锁五个，电视广播 / 社交Ⅱ 进观察池。</li>
+              <li><strong>数据抓取入调度中心</strong>：<code>fetch_media_dashboard.py</code> 抓东财行情的沪深300 / 创业板指 / 申万传媒周涨跌幅，staging → 校验（至少 2 个有效指数）→ 生产 <code>media_dashboard</code>；其余字段管理员在看板手工录入。</li>
+            </ol>
+          </span>
+        </div>
+
+        <div class="vd-title">v4.0.76 · 2026-11-30（历史）</div>
+        <div class="vd-row">
+          <span class="vd-key">主要变更</span>
+          <span class="vd-val">
+            <ol class="vd-list">
+              <li><strong>分片抓取改严格单路</strong>：<code>update-allocation-quarterly.yml</code> 的 <code>allocation-shard</code> 与 <code>quarterly-shard</code> 两条 8 片链，<code>max-parallel</code> 从 2 改为 <strong>1</strong>，一次只抓 1 片。两链本身已串行，调度中心 job 之间也仍是单链，因此夜间抓取与写库均为单任务。</li>
               <li><strong>代价</strong>：分片链总时长会增加；代价是避免多片同时打第三方接口与生产库。job 内脚本自身的 <code>--workers</code> 并发未改（属于单任务内部并行）。</li>
             </ol>
           </span>
@@ -1788,6 +1806,7 @@
           <tr><td>⑲</td><td>投教内容聚合爬虫</td><td>投教站点公开页面（Playwright）</td><td><code>toujiao_crawler.py</code></td><td>每日执行，内容增量落库</td></tr>
           <tr><td>⑳</td><td>基金投资风格 F10</td><td>东财 fundf10 tsdata 页面</td><td><code>fetch_invest_style.py</code></td><td>每日增量补漏（--only-missing），main 视图由链尾统一刷新</td></tr>
           <tr><td>㉑</td><td>电影评分 Top1万</td><td>TMDB Discover API</td><td><code>fetch_tmdb_top_movies.py</code></td><td>每日执行（日期门控恒放行），staging → 校验 → 单事务切换；写独立 movie_ratings 表</td></tr>
+          <tr><td>㉒</td><td>传媒研究看板 · 控制页指数</td><td>东财行情历史（沪深300 / 创业板指 / 申万传媒）</td><td><code>fetch_media_dashboard.py</code></td><td>每日执行，staging → 校验（至少 2 个有效指数）→ 生产 <code>media_dashboard</code>；只覆盖指数行，其余 sheet 由管理员在看板手工录入</td></tr>
         </tbody>
       </table>
       <p class="api-note">①②⑤⑨⑪⑬㉑ 为覆盖型写入，全部走 staging → 校验 → 生产三段式；⑥⑦⑧⑭ 为 append-only 历史记录表（主键幂等、不覆盖生产），故无需 staging。</p>
