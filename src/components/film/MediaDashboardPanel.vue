@@ -70,14 +70,14 @@
                     :class="{ 'mdp-alert': shouldAlert(f, c, row[c]) }"
                     type="text"
                   />
-                  <span v-else :class="{ 'mdp-alert': shouldAlert(f, c, row[c]) }">{{ row[c] || '--' }}</span>
+                  <span v-else :class="{ 'mdp-alert': shouldAlert(f, c, row[c]) }">{{ row[c] || emptyText(f) }}</span>
                 </td>
                 <td v-if="editing" class="mdp-op">
                   <button type="button" class="mdp-link" @click="removeRow(f, idx)">删除</button>
                 </td>
               </tr>
               <tr v-if="!rowsOf(f).length">
-                <td :colspan="f.columns.length + (editing ? 1 : 0)" class="mdp-empty">未填</td>
+                <td :colspan="f.columns.length + (editing ? 1 : 0)" class="mdp-empty">{{ f.unavailable ? '无免费公开源' : '未填' }}</td>
               </tr>
             </tbody>
           </table>
@@ -86,7 +86,7 @@
 
         <div v-else class="mdp-simple">
           <input v-if="editing" v-model="sheetData[f.key]" class="mdp-input mdp-input--wide" type="text" />
-          <span v-else>{{ sheetData[f.key] || '--' }}</span>
+          <span v-else>{{ sheetData[f.key] || emptyText(f) }}</span>
         </div>
       </div>
 
@@ -151,6 +151,10 @@ function rowsOf(f) {
   return Array.isArray(v) ? v : (sheetData.value[f.key] = [])
 }
 
+function emptyText(f) {
+  return f.unavailable ? '无免费公开源' : '--'
+}
+
 function addRow(f) {
   const row = {}
   for (const c of f.columns) row[c] = ''
@@ -174,7 +178,12 @@ function shouldAlert(f, col, value) {
 
 function syncSheet() {
   const saved = allData.value[week.value]?.[activeSheet.value]
-  sheetData.value = saved && Object.keys(saved).length ? clone(saved) : defaultSheetData(activeSheet.value)
+  // 抓取脚本只写它负责的字段；其余字段必须回落到 schema 初始值，
+  // 否则缺键会在页面显示成「--」，看起来像数据没抓。
+  sheetData.value = {
+    ...defaultSheetData(activeSheet.value),
+    ...(saved && Object.keys(saved).length ? clone(saved) : {}),
+  }
 }
 
 async function loadWeek() {

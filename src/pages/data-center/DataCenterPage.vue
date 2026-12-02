@@ -770,7 +770,7 @@
           </tbody>
         </table>
 
-        <div class="vd-title">v4.0.77 · 本次变更</div>
+        <div class="vd-title">v4.0.78 · 本次变更</div>
         <div class="vd-row">
           <span class="vd-key">主要变更</span>
           <span class="vd-val">
@@ -778,6 +778,18 @@
               <li><strong>娱乐新增「看板」tab</strong>：位于「影视」之前，含控制页 / 宏观与政策 / 游戏 / 影视院线 / 广告营销 / 出版 / 数字媒体与微短剧 / 公司跟踪 + 决策日志共 8 张 sheet。</li>
               <li><strong>字段纪律写进真源</strong>：Sheet 1–6 只填数字和文件标题，主观词软提示；口径一年不改、季度字段瘦身；申万传媒二级分类只锁五个，电视广播 / 社交Ⅱ 进观察池。</li>
               <li><strong>数据抓取入调度中心</strong>：<code>fetch_media_dashboard.py</code> 抓东财行情的沪深300 / 创业板指 / 申万传媒周涨跌幅，staging → 校验（至少 2 个有效指数）→ 生产 <code>media_dashboard</code>；其余字段管理员在看板手工录入。</li>
+            </ol>
+          </span>
+        </div>
+
+        <div class="vd-title">v4.0.78 · 本次变更</div>
+        <div class="vd-row">
+          <span class="vd-key">主要变更</span>
+          <span class="vd-val">
+            <ol class="vd-list">
+              <li><strong>看板字段自动抓取补齐</strong>：控制页周次 / 统计区间 / 数据截止日 / 三大指数 / 五子行业由脚本自动写入；修正申万二级 secid（BK1046 / BK1220 / BK1222 / BK1221 / BK1218），避免把错误指数写进生产。</li>
+              <li><strong>TapTap 预约榜 TOP10</strong>：从原始 HTML 的 JSON-LD 取榜单，详情页取预约量 / 供应商，按上周同产品计算周增量，staging → 校验 → 生产写入 <code>games</code>。</li>
+              <li><strong>版号数量自动抓取</strong>：国家新闻出版署国产 / 进口网络游戏审批公示页，按表格行数统计，写入 <code>macro</code>；其余需登录 / 付费来源明确标注「无免费公开源」，不再留空。</li>
             </ol>
           </span>
         </div>
@@ -1806,7 +1818,7 @@
           <tr><td>⑲</td><td>投教内容聚合爬虫</td><td>投教站点公开页面（Playwright）</td><td><code>toujiao_crawler.py</code></td><td>每日执行，内容增量落库</td></tr>
           <tr><td>⑳</td><td>基金投资风格 F10</td><td>东财 fundf10 tsdata 页面</td><td><code>fetch_invest_style.py</code></td><td>每日增量补漏（--only-missing），main 视图由链尾统一刷新</td></tr>
           <tr><td>㉑</td><td>电影评分 Top1万</td><td>TMDB Discover API</td><td><code>fetch_tmdb_top_movies.py</code></td><td>每日执行（日期门控恒放行），staging → 校验 → 单事务切换；写独立 movie_ratings 表</td></tr>
-          <tr><td>㉒</td><td>传媒研究看板 · 控制页指数</td><td>东财行情历史（沪深300 / 创业板指 / 申万传媒）</td><td><code>fetch_media_dashboard.py</code></td><td>每日执行，staging → 校验（至少 2 个有效指数）→ 生产 <code>media_dashboard</code>；只覆盖指数行，其余 sheet 由管理员在看板手工录入</td></tr>
+          <tr><td>㉒</td><td>传媒研究看板</td><td>东财行情历史（沪深300 / 创业板指 / 传媒行业 + 申万二级五行业）、TapTap 预约榜、国家新闻出版署版号公示</td><td><code>fetch_media_dashboard.py</code></td><td>每日执行，按 sheet staging → 校验 → 生产 <code>media_dashboard</code>；控制页 / TapTap 预约榜 / 版号数量自动抓，其余需登录付费来源标注「无免费公开源」</td></tr>
         </tbody>
       </table>
       <p class="api-note">①②⑤⑨⑪⑬㉑ 为覆盖型写入，全部走 staging → 校验 → 生产三段式；⑥⑦⑧⑭ 为 append-only 历史记录表（主键幂等、不覆盖生产），故无需 staging。</p>

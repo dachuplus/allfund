@@ -15,24 +15,24 @@
 export const SW_MEDIA_SUBINDUSTRIES = ['游戏Ⅱ', '广告营销', '影视院线', '数字媒体', '出版']
 
 export const DASHBOARD_SHEETS = [
-  { key: 'control', label: '控制页', en: 'Control', desc: '每周一 10 分钟填完，锁口径。统计区间周一至周日；各源截止日不同就分开标。' },
-  { key: 'macro', label: '宏观与政策', en: 'Macro', desc: '只填数字和文件标题，不写判断。阈值命中即标黄。' },
-  { key: 'games', label: '游戏', en: 'Games', desc: '行业块 + 公司块。TapTap 指标直接用官方口径，不自行另算。' },
-  { key: 'film', label: '影视院线', en: 'Film', desc: '灯塔专业版周报为主。场均人次优先于票房——只看票房会把排片误判成需求。' },
-  { key: 'ad', label: '广告营销', en: 'Ad', desc: '半自建。通用投放指标只留 5 个，不照搬 Meta/Google 后台 12 列。' },
-  { key: 'publishing', label: '出版', en: 'Publishing', desc: '低频生意，周度面板只做守株待兔。教育出版与大众出版分行。' },
-  { key: 'digital', label: '数字媒体与微短剧', en: 'Digital', desc: '热力值为投放消耗热度，非流水；写进报告前必须加口径脚注。' },
+  { key: 'control', label: '控制页', en: 'Control', desc: '周次、区间、截止日、三大指数、五子行业由脚本每日抓取；口径变更记录由管理员维护。统计区间周一至周日。' },
+  { key: 'macro', label: '宏观与政策', en: 'Macro', desc: '版号数量已自动抓取；其余来源需登录/付费，页面标注「无免费公开源」，不编造数字。' },
+  { key: 'games', label: '游戏', en: 'Games', desc: 'TapTap 预约榜 TOP10 已自动抓取；七麦 / 出海榜 / App Growing 需登录或付费，标注来源限制。' },
+  { key: 'film', label: '影视院线', en: 'Film', desc: '猫眼专业版接口实测 403、灯塔需登录，暂无免费公开源；场均人次优先于票房。' },
+  { key: 'ad', label: '广告营销', en: 'Ad', desc: 'CTR / App Growing 需授权，暂无免费公开源；通用投放指标只留 5 个。' },
+  { key: 'publishing', label: '出版', en: 'Publishing', desc: '开卷、卓创需付费，暂无免费公开源；教育出版与大众出版分行。' },
+  { key: 'digital', label: '数字媒体与微短剧', en: 'Digital', desc: 'DataEye / Sensor Tower / QuestMobile 需付费或授权，暂无免费公开源；热力值非流水。' },
   { key: 'company', label: '公司跟踪 + 决策日志', en: 'Company & Log', desc: '前 6 张 sheet 只填数字，所有判断集中在这里。决策日志是整本面板的灵魂。' },
 ]
 
 /** type: text | number | rows；rows 用 columns 描述子表 */
 export const SHEET_FIELDS = {
   control: [
-    { key: 'week', label: '周次', type: 'text', source: '自建', freq: '周', note: '格式 2026-W49' },
-    { key: 'period', label: '统计区间', type: 'text', source: '自建', freq: '周', note: '周一至周日' },
-    { key: 'cutoff', label: '数据截止日', type: 'text', source: '各源', freq: '周', note: '各源不同就分开标' },
+    { key: 'week', label: '周次', type: 'text', source: '脚本自动', freq: '周', note: '格式 2026-W49，由抓取脚本写入' },
+    { key: 'period', label: '统计区间', type: 'text', source: '脚本自动', freq: '周', note: '周一至周日，由抓取脚本写入' },
+    { key: 'cutoff', label: '数据截止日', type: 'text', source: '脚本自动', freq: '周', note: '各源截止日不同；本字段写当日' },
     {
-      key: 'board', label: '本周板块涨跌幅', type: 'rows', source: '行情源', freq: '周',
+      key: 'board', label: '本周板块涨跌幅', type: 'rows', source: '脚本自动 · 东财行情', freq: '周',
       columns: ['指数', '涨跌幅(%)', '截止日'],
       initial: [
         { 指数: '传媒（申万）', '涨跌幅(%)': '', 截止日: '' },
@@ -41,7 +41,7 @@ export const SHEET_FIELDS = {
       ],
     },
     {
-      key: 'subindustries', label: '五子行业涨跌幅', type: 'rows', source: '行情源', freq: '周',
+      key: 'subindustries', label: '五子行业涨跌幅', type: 'rows', source: '脚本自动 · 东财行业', freq: '周',
       note: '申万传媒二级分类只锁这五个',
       columns: ['行业', '涨跌幅(%)', '截止日'],
       initial: SW_MEDIA_SUBINDUSTRIES.map(n => ({ 行业: n, '涨跌幅(%)': '', 截止日: '' })),
@@ -71,35 +71,36 @@ export const SHEET_FIELDS = {
 
   games: [
     {
-      key: 'ios_top20', label: '七麦 iOS 畅销榜 TOP20 周变动', type: 'rows', source: '七麦', freq: '周',
-      note: '只记新进 / 掉出 / 排名跃升 ≥10 位',
+      key: 'ios_top20', label: '七麦 iOS 畅销榜 TOP20 周变动', type: 'rows', source: '七麦', freq: '周', unavailable: true,
+      note: '七麦 API 需前端 JS 签名，无免费公开源；只记新进 / 掉出 / 排名跃升 ≥10 位',
       columns: ['产品', '公司', '本周排名', '周变动', '类型'],
     },
     {
-      key: 'taptap_reserve', label: '安卓 TapTap 预约量 TOP10 周增量', type: 'rows', source: 'TapTap', freq: '周',
+      key: 'taptap_reserve', label: '安卓 TapTap 预约量 TOP10 周增量', type: 'rows', source: '脚本自动 · TapTap', freq: '周',
       columns: ['产品', '公司', '预约量', '周增量', '截止日'],
+      note: '原始 HTML 的 JSON-LD 取榜单，详情页取预约量 / 供应商；周增量按上一周同产品预约量计算。',
     },
     {
-      key: 'overseas', label: '出海榜中国厂商 TOP20 流水区间', type: 'rows', source: 'Sensor Tower / App Annie', freq: '周',
+      key: 'overseas', label: '出海榜中国厂商 TOP20 流水区间', type: 'rows', source: 'Sensor Tower / App Annie', freq: '周', unavailable: true,
       columns: ['厂商', '产品', '流水区间（仅区间）', '截止日'],
     },
     {
-      key: 'game_companies', label: '公司块（每家覆盖公司一行）', type: 'rows',
+      key: 'game_companies', label: '公司块（每家覆盖公司一行）', type: 'rows', unavailable: true,
       note: 'TapTap 官方口径：浏览量=详情页曝光；下载请求量已做风控过滤和设备去重；预约量同理。不自行另算。',
       columns: ['公司', '主力产品 iOS 畅销排名', 'TapTap 浏览量', '下载请求量', '预约量', '新游测试节点', '买量素材数', '版号到手→上线间隔'],
     },
   ],
 
   film: [
-    { key: 'box_week', label: '周大盘票房', type: 'number', source: '灯塔专业版', freq: '周', note: '填数字，同时填写环比' },
-    { key: 'box_wow', label: '周大盘票房环比(%)', type: 'number', source: '灯塔专业版', freq: '周' },
+    { key: 'box_week', label: '周大盘票房', type: 'number', source: '灯塔专业版', freq: '周', unavailable: true, note: '灯塔需登录；猫眼专业版接口实测 403，暂无免费公开源' },
+    { key: 'box_wow', label: '周大盘票房环比(%)', type: 'number', source: '灯塔专业版', freq: '周', unavailable: true },
     {
-      key: 'top10_films', label: 'TOP10 影片', type: 'rows', source: '灯塔专业版', freq: '周',
+      key: 'top10_films', label: 'TOP10 影片', type: 'rows', source: '灯塔专业版', freq: '周', unavailable: true,
       columns: ['影片', '票房', '票房占比(%)', '平均票价', '场均人次'],
       note: '场均人次是最该盯的字段：场均 1 人和场均 30 人是两个世界，但票房可能差不多——只看票房会把排片误判成需求。',
     },
     {
-      key: 'audience', label: '观众结构', type: 'rows', source: '灯塔专业版', freq: '周',
+      key: 'audience', label: '观众结构', type: 'rows', source: '灯塔专业版', freq: '周', unavailable: true,
       columns: ['维度', '分类', '占比(%)'],
       initial: [
         { 维度: '性别', 分类: '男', '占比(%)': '' }, { 维度: '性别', 分类: '女', '占比(%)': '' },
@@ -109,21 +110,21 @@ export const SHEET_FIELDS = {
         { 维度: '区域', 分类: '', '占比(%)': '' },
       ],
     },
-    { key: 'new_releases', label: '定档新片数', type: 'number', source: '猫眼专业版', freq: '周' },
-    { key: 'withdrawals', label: '撤档数', type: 'number', source: '猫眼专业版', freq: '周' },
+    { key: 'new_releases', label: '定档新片数', type: 'number', source: '猫眼专业版', freq: '周', unavailable: true },
+    { key: 'withdrawals', label: '撤档数', type: 'number', source: '猫眼专业版', freq: '周', unavailable: true },
     {
-      key: 'film_companies', label: '重点公司参投片单兑现率', type: 'rows', source: '自建（计划 vs 实际上映）', freq: '月',
+      key: 'film_companies', label: '重点公司参投片单兑现率', type: 'rows', source: '自建（计划 vs 实际上映）', freq: '月', unavailable: true,
       columns: ['公司', '计划上映数', '实际上映数', '兑现率(%)'],
     },
     {
-      key: 'screen_output', label: '单银幕产出（院线公司）', type: 'rows', source: '猫眼 + 公司公告', freq: '月',
+      key: 'screen_output', label: '单银幕产出（院线公司）', type: 'rows', source: '猫眼 + 公司公告', freq: '月', unavailable: true,
       columns: ['院线公司', '单银幕产出', '截止日'],
     },
   ],
 
   ad: [
     {
-      key: 'ad_rows', label: '广告营销硬数据', type: 'rows',
+      key: 'ad_rows', label: '广告营销硬数据', type: 'rows', unavailable: true,
       columns: ['指标', '频率', '来源', '本周值', '备注'],
       initial: [
         { 指标: 'CTR 刊例花费同比', 频率: '季', 来源: 'CTR 媒介智讯', 本周值: '', 备注: '唯一权威总量口径' },
@@ -134,7 +135,7 @@ export const SHEET_FIELDS = {
       ],
     },
     {
-      key: 'ad_common', label: '通用投放指标（只留 5 个）', type: 'rows',
+      key: 'ad_common', label: '通用投放指标（只留 5 个）', type: 'rows', unavailable: true,
       note: 'A 股广告公司不披露 Meta/Google 后台那 12 列，硬凑只会做出假精确',
       columns: ['指标', '本周值', '备注'],
       initial: [
@@ -147,7 +148,7 @@ export const SHEET_FIELDS = {
 
   publishing: [
     {
-      key: 'pub_rows', label: '出版低频指标', type: 'rows',
+      key: 'pub_rows', label: '出版低频指标', type: 'rows', unavailable: true,
       columns: ['指标', '频率', '来源', '本周值', '截止日'],
       initial: [
         { 指标: '开卷全国图书零售市场月度同比', 频率: '月', 来源: '开卷信息', 本周值: '', 截止日: '' },
@@ -169,7 +170,7 @@ export const SHEET_FIELDS = {
 
   digital: [
     {
-      key: 'digital_rows', label: '数字媒体与微短剧', type: 'rows',
+      key: 'digital_rows', label: '数字媒体与微短剧', type: 'rows', unavailable: true,
       columns: ['指标', '频率', '来源', '本周值', '周环比(%)', '截止日'],
       initial: [
         { 指标: 'DataEye 微短剧热力榜 TOP30 周变动', 频率: '周', 来源: 'DataEye', 本周值: '', '周环比(%)': '', 截止日: '' },
@@ -186,7 +187,7 @@ export const SHEET_FIELDS = {
 
   company: [
     {
-      key: 'company_rows', label: '公司跟踪（每家一行）', type: 'rows',
+      key: 'company_rows', label: '公司跟踪（每家一行）', type: 'rows', unavailable: true,
       columns: ['公司', '本周股价异动(±10%写原因)', '一致预期 EPS 修正(周环比)', '机构调研次数(近4周)', '大股东/高管增减持', '关键事件'],
     },
     {
