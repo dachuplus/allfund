@@ -240,6 +240,12 @@
               <td><span class="version-current">当前线上</span></td>
             </tr>
             <tr>
+              <td>v4.0.78</td>
+              <td>2026-12-02</td>
+              <td><code>11723a85</code></td>
+              <td><span class="version-history">历史版本（传媒研究看板自动抓取补齐：控制页字段、TapTap 预约榜、版号数量）</span></td>
+            </tr>
+            <tr>
               <td>v4.0.77</td>
               <td>2026-12-01</td>
               <td><code>3738d6cb</code></td>

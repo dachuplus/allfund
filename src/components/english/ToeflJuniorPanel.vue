@@ -219,7 +219,7 @@
 /**
  * 小托福加油站（TOEFL Junior）练习面板。
  *
- * 数据来源：Week1-7 学生讲义 + 答案解析 PDF，解析为静态 JS 数据（零网络请求）。
+ * 数据来源：Week1-10 学生讲义 + 答案解析 PDF，解析为静态 JS 数据（零网络请求）。
  * 结构：周次 tab → PART A / PART B → 专项练习答案（折叠）
  *      → 考场实战题目（作答判定 + 解题逻辑折叠 + 只看错题）。
  * 部分周的听力音频为原讲义二维码解析出的外链，target=_blank 打开；
@@ -238,6 +238,7 @@ const WEEKS = [
   { key: 'w7', label: 'Week 7' },
   { key: 'w8', label: 'Week 8' },
   { key: 'w9', label: 'Week 9' },
+  { key: 'w10', label: 'Week 10' },
   { key: 'verbs', label: '不规则动词表' },
 ]
 const LOADERS = {
@@ -250,6 +251,7 @@ const LOADERS = {
   w7: () => import('../../data/toeflJuniorW7.js'),
   w8: () => import('../../data/toeflJuniorW8.js'),
   w9: () => import('../../data/toeflJuniorW9.js'),
+  w10: () => import('../../data/toeflJuniorW10.js'),
 }
 
 const weeks = WEEKS
