@@ -240,6 +240,12 @@
               <td><span class="version-current">当前线上</span></td>
             </tr>
             <tr>
+              <td>v4.0.77</td>
+              <td>2026-12-01</td>
+              <td><code>3738d6cb</code></td>
+              <td><span class="version-history">历史版本（娱乐新增看板 tab + 8 张 sheet）</span></td>
+            </tr>
+            <tr>
               <td>v4.0.76</td>
               <td>2026-11-30</td>
               <td><code>aef5a039</code></td>
