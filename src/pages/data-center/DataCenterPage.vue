@@ -240,6 +240,12 @@
               <td><span class="version-current">当前线上</span></td>
             </tr>
             <tr>
+              <td>v4.0.79</td>
+              <td>2026-12-02</td>
+              <td><code>bf41e60b</code></td>
+              <td><span class="version-history">历史版本（小托福加油站 Week10 上线）</span></td>
+            </tr>
+            <tr>
               <td>v4.0.78</td>
               <td>2026-12-02</td>
               <td><code>11723a85</code></td>
@@ -802,6 +808,18 @@
               <li><strong>看板字段自动抓取补齐</strong>：控制页周次 / 统计区间 / 数据截止日 / 三大指数 / 五子行业由脚本自动写入；修正申万二级 secid（BK1046 / BK1220 / BK1222 / BK1221 / BK1218），避免把错误指数写进生产。</li>
               <li><strong>TapTap 预约榜 TOP10</strong>：从原始 HTML 的 JSON-LD 取榜单，详情页取预约量 / 供应商，按上周同产品计算周增量，staging → 校验 → 生产写入 <code>games</code>。</li>
               <li><strong>版号数量自动抓取</strong>：国家新闻出版署国产 / 进口网络游戏审批公示页，按表格行数统计，写入 <code>macro</code>；其余需登录 / 付费来源明确标注「无免费公开源」，不再留空。</li>
+            </ol>
+          </span>
+        </div>
+
+        <div class="vd-title">v4.0.80 · 本次变更</div>
+        <div class="vd-row">
+          <span class="vd-key">主要变更</span>
+          <span class="vd-val">
+            <ol class="vd-list">
+              <li><strong>一级分类勾选联动修正</strong>：取消某一级下最后一个二级分类时，同步取消该一级勾选；此前只清二级、一级仍显示勾选，视觉上误以为仍选中基金。</li>
+              <li><strong>显式勾一级 = 该组全部二级</strong>：点击一级分类时自动勾选该组「全部」，避免一级亮着但二级全空、结果为空的不一致状态。</li>
+              <li><strong>组内/组间口径不变</strong>：组内并集、组间交集，一级「全部」与二级「全部」维持既有语义；仅修正勾选框视觉与筛选状态同步。</li>
             </ol>
           </span>
         </div>

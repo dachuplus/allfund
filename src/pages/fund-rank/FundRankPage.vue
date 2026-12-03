@@ -56,8 +56,8 @@
           <div class="filter-chip check-chip" :class="{ active: selectAllT0 }" @click="clearT0">
             <span class="check-box" :class="{ checked: selectAllT0 }"></span>全部
           </div>
-          <div v-for="item in t0List" :key="item.value" class="filter-chip check-chip" :class="{ active: selectAllT0 || filterT0.includes(item.value) }" @click="toggleT0(item.value)">
-            <span class="check-box" :class="{ checked: selectAllT0 || filterT0.includes(item.value) }"></span>{{ item.label }}<span class="chip-cnt" v-if="item.cnt">{{ item.cnt }}</span>
+          <div v-for="item in t0List" :key="item.value" class="filter-chip check-chip" :class="{ active: isT0Checked(item.value) }" @click="toggleT0(item.value)">
+            <span class="check-box" :class="{ checked: isT0Checked(item.value) }"></span>{{ item.label }}<span class="chip-cnt" v-if="item.cnt">{{ item.cnt }}</span>
           </div>
         </div>
       </div>
@@ -1563,6 +1563,10 @@ function toggleT0(val) {
   if (!next.includes(val)) {
     const m = { ...t1ByGroup.value }; delete m[val]; t1ByGroup.value = m
     const a = { ...t1All.value }; delete a[val]; t1All.value = a
+  } else {
+    // 勾选一级 = 该一级下所有二级都选；避免"一级勾了但二级全空"的假勾选
+    t1ByGroup.value = { ...t1ByGroup.value, [val]: [] }
+    t1All.value = { ...t1All.value, [val]: true }
   }
   clearMoreFilters()
   loadData(true)
@@ -1576,6 +1580,16 @@ function clearT0() {
   t1All.value = {}
   clearMoreFilters()
   loadData(true)
+}
+
+// 一级是否显示勾选：被选中且该组确有二级/全部被选；否则视为未选（结果为空）
+function isT0Checked(key) {
+  if (selectAllT0.value) return true
+  if (!filterT0.value.includes(key)) return false
+  if (t1All.value[key]) return true
+  if ((t1ByGroup.value[key] || []).length) return true
+  // 没有二级分类的一级（理论上不存在）仍按显式勾选显示
+  return !(t1Map.value[key] || []).length
 }
 
 // 某二级是否勾选：一级全选 / 该组「全部」/ 该组具体勾选，三者任一成立即勾选
@@ -1601,6 +1615,7 @@ function toggleT1(val, t0Key) {
     const all = (t1Map.value[t0Key] || []).map(x => x.value).filter(v => v !== val)
     const a = { ...t1All.value }; delete a[t0Key]; t1All.value = a
     t1ByGroup.value = { ...t1ByGroup.value, [t0Key]: all }
+    if (!all.length) filterT0.value = filterT0.value.filter(v => v !== t0Key)
     loadData(true)
     return
   }
@@ -1609,6 +1624,10 @@ function toggleT1(val, t0Key) {
   t1ByGroup.value = { ...t1ByGroup.value, [t0Key]: next }
   if (!wasChecked) {
     if (t0Key && !filterT0.value.includes(t0Key)) filterT0.value = [...filterT0.value, t0Key]
+  } else if (!next.length) {
+    // 取消该组最后一个二级 = 该一级不再选任何基金，一级框同步取消
+    filterT0.value = filterT0.value.filter(v => v !== t0Key)
+    const m = { ...t1ByGroup.value }; delete m[t0Key]; t1ByGroup.value = m
   }
   loadData(true)
 }
@@ -1633,6 +1652,7 @@ function toggleT1All(t0) {
     if (t0 && !filterT0.value.includes(t0)) filterT0.value = [...filterT0.value, t0]
   } else {
     delete a[t0]
+    if (!(m[t0] || []).length) filterT0.value = filterT0.value.filter(v => v !== t0)
   }
   t1All.value = a
   t1ByGroup.value = m
