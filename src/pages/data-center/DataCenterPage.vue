@@ -818,7 +818,18 @@
           </span>
         </div>
 
-        <div class="vd-title">v4.0.81 · 本次变更</div>
+        <div class="vd-title">v4.0.82 · 本次变更</div>
+        <div class="vd-row">
+          <span class="vd-key">主要变更</span>
+          <span class="vd-val">
+            <ol class="vd-list">
+              <li><strong>文章发布后立即可见</strong>：发布/更新成功后清本机列表缓存并打 60s 强制回源标记，跳回列表跳过静态快照与带缓存的边缘接口直接取最新，解决「发完文章要刷新好几次才看得到」。</li>
+              <li><strong>评分表列精简</strong>：去掉「近5年收益」与「5年评分」两列（桌面/移动/CSV 同步）；投票列只保留一个 gov.uk 线性风格点赞图标，移除吐槽 / 加入组合 / 关注三个图标。</li>
+            </ol>
+          </span>
+        </div>
+
+        <div class="vd-title">v4.0.81 · 2026-12-04（历史）</div>
         <div class="vd-row">
           <span class="vd-key">主要变更</span>
           <span class="vd-val">

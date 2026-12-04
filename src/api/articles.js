@@ -151,6 +151,34 @@ function cacheKey(opts) {
   return 'list_' + (opts.status || 'all') + '_' + (opts.authorEmail || '') + '_' + (opts.tag || '') + '_' + (opts.category || 'all')
 }
 
+const FORCE_FRESH_KEY = 'allfund_articles_force_fresh'
+/**
+ * 发布/更新文章成功后调用：清掉本机所有文章列表 localStorage 缓存 + 打 60s 强制回源标记。
+ * 背景（2026-12-04 用户反馈「发完文章要刷新好几次才看得到」）：列表有三层缓存——
+ *  localStorage(5min) → 静态 articles-list.json（部署时烘焙、不含新文章）→ /api/articles 边缘缓存(5min)。
+ * 后台 SWR 刷新走国内→新加坡 60s 慢链路且常超时失败，导致新文章迟迟不出现。
+ * 标记后本窗口内列表强制绕过静态快照与边缘缓存直接回源，作者发完立刻可见。
+ */
+export function markArticlesStale() {
+  try {
+    const keys = []
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i)
+      if (k && k.indexOf(CACHE_KEY_PREFIX + 'list_') === 0) keys.push(k)
+    }
+    keys.forEach((k) => localStorage.removeItem(k))
+    sessionStorage.setItem(FORCE_FRESH_KEY, String(Date.now()))
+  } catch { /* 隐私模式/存储不可用：静默忽略，不影响发布 */ }
+}
+/** 发布后 60s 内视为强制回源窗口；不消费标记，窗口内任意次列表请求都走最新 */
+function shouldForceFresh() {
+  try {
+    const ts = Number(sessionStorage.getItem(FORCE_FRESH_KEY) || 0)
+    if (ts && Date.now() - ts < 60 * 1000) return true
+  } catch { /* 忽略 */ }
+  return false
+}
+
 /**
  * 列表文章（带缓存，SWR 模式）。
  * 命中缓存/静态 JSON → 瞬间返回旧数据，同时后台静默刷新；
@@ -164,8 +192,10 @@ function cacheKey(opts) {
  *  3) /api/articles（同域边缘函数，15s 超时）→ 边缘偶尔抽风时回退
  *  4) 直连 Supabase（15s 超时兜底，迫使慢路径快速失败而非白屏60s+）
  */
-export async function listArticles({ status = 'published', authorEmail = null, limit = 50, offset = 0, tag = null, category = null, onRefresh = null } = {}) {
+export async function listArticles({ status = 'published', authorEmail = null, limit = 50, offset = 0, tag = null, category = null, onRefresh = null, forceFresh = false } = {}) {
   const ck = cacheKey({ status, authorEmail, tag, category })
+  // 发布后强制回源：跳过 localStorage / 静态快照 / 带缓存的边缘接口，直接拿最新
+  const mustFresh = forceFresh || shouldForceFresh()
   const hasCat = !!category && category !== 'all'
   // 后台刷新回来后与"当前展示的列表"比对，有变化才回调（避免无意义重渲染）。
   // fresh 与 cached 均按 is_pinned desc + published_at desc 排序，故逐 id 比对前缀即可。
@@ -176,7 +206,7 @@ export async function listArticles({ status = 'published', authorEmail = null, l
   }
 
   // ===== 1. localStorage 缓存命中（最快） =====
-  const cached = readCache(ck)
+  const cached = mustFresh ? null : readCache(ck)
   if (cached && offset === 0) {
     // 后台静默刷新（不阻塞 UI）；完成后实时更新当前页面
     refreshListInBackground({ status, authorEmail, limit, tag, category }, ck)
@@ -189,35 +219,39 @@ export async function listArticles({ status = 'published', authorEmail = null, l
   //    静态文件含 category 字段，按分类在客户端过滤即可，无需精确回源 Supabase。
   //    EdgeOne→Supabase 链路偶发 10-16s 慢速时，这个静态文件是用户的救命稻草。
   if (status === 'published' && !authorEmail && !tag && offset === 0) {
-    try {
-      const staticRes = await fetch('/articles-list.json?t=' + Date.now(), {
-        headers: { Accept: 'application/json' },
-      })
-      if (staticRes.ok) {
-        const payload = await staticRes.json()
-        if (payload && Array.isArray(payload.articles) && payload.articles.length) {
-          let list = payload.articles
-          if (hasCat) list = list.filter((a) => a.category === category)
-          if (list.length) {
-            writeCache(ck, list)
-            const shown = list.slice(0, limit)
-            // 静态 JSON 是部署时烘焙的，可能不含刚发布的文章 → 后台刷新回来后实时补上
-            refreshListInBackground({ status, authorEmail, limit, tag, category }, ck)
-              .then((fresh) => notifyIfChanged(shown, fresh))
-            return shown
+    // mustFresh（发布后 60s）：跳过部署时烘焙的静态快照——它永远不含新文章
+    if (!mustFresh) {
+      try {
+        const staticRes = await fetch('/articles-list.json?t=' + Date.now(), {
+          headers: { Accept: 'application/json' },
+        })
+        if (staticRes.ok) {
+          const payload = await staticRes.json()
+          if (payload && Array.isArray(payload.articles) && payload.articles.length) {
+            let list = payload.articles
+            if (hasCat) list = list.filter((a) => a.category === category)
+            if (list.length) {
+              writeCache(ck, list)
+              const shown = list.slice(0, limit)
+              // 静态 JSON 是部署时烘焙的，可能不含刚发布的文章 → 后台刷新回来后实时补上
+              refreshListInBackground({ status, authorEmail, limit, tag, category }, ck)
+                .then((fresh) => notifyIfChanged(shown, fresh))
+              return shown
+            }
           }
         }
+        // 静态文件不存在/格式异常 → 走边缘函数
+      } catch (e) {
+        // 静态文件失败（极少，CDN 不可达）→ 走边缘函数
       }
-      // 静态文件不存在/格式异常 → 走边缘函数
-    } catch (e) {
-      // 静态文件失败（极少，CDN 不可达）→ 走边缘函数
     }
 
     // ===== 3. 同域边缘函数（EdgeOne 境外节点就近回源，15s 内超时即走兜底） =====
     //    /api/articles 返回全量已发布文章（含 category），客户端按分类过滤。
+    //    mustFresh 时带时间戳：边缘函数以完整 URL 作缓存 key，可绕过 5min 边缘缓存。
     try {
       const res = await Promise.race([
-        fetch('/api/articles', { headers: { Accept: 'application/json' } }),
+        fetch('/api/articles' + (mustFresh ? '?t=' + Date.now() : ''), { headers: { Accept: 'application/json' } }),
         new Promise((_, rej) => setTimeout(() => rej(new Error('edge-timeout')), 12000)),
       ])
       if (res.ok) {
@@ -505,7 +539,7 @@ export async function createArticle(payload) {
   // 注意：Edge Function 内部一次性完成全部 DB 操作，不报告中间进度
   // onProgress 不在此处调用，按钮保持"发布中…"状态直到返回
 
-  return callPublishFn({
+  const result = await callPublishFn({
     title: payload.title,
     summary: payload.summary || '',
     content: payload.content,
@@ -515,6 +549,8 @@ export async function createArticle(payload) {
     scheduled_at: payload.scheduled_at || null,
     category: payload.category || 'blog',
   })
+  markArticlesStale()
+  return result
 }
 
 /** 更新文章（通过 Edge Function 代理） */
@@ -523,7 +559,7 @@ export async function updateArticle(id, payload) {
   if (!email) throw new Error('请先登录')
 
   // Edge Function 一次性完成，不报告中间进度
-  return callPublishFn({
+  const result = await callPublishFn({
     article_id: Number(id),
     title: payload.title,
     summary: payload.summary || '',
@@ -534,6 +570,8 @@ export async function updateArticle(id, payload) {
     scheduled_at: payload.scheduled_at || null,
     category: payload.category || 'blog',
   })
+  markArticlesStale()
+  return result
 }
 
 /** 删除文章（作者本人，RLS 兜底） */

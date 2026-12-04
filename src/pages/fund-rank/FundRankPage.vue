@@ -432,9 +432,6 @@
             <th class="col-ret sortable" @click="toggleColumnSort('r3y')">
               近3年<span class="th-arrow" v-if="sortField === 'r3y'">{{ sortDir === 'asc' ? '▲' : '▼' }}</span>
             </th>
-            <th class="col-ret sortable" @click="toggleColumnSort('r5y')">
-              近5年<span class="th-arrow" v-if="sortField === 'r5y'">{{ sortDir === 'asc' ? '▲' : '▼' }}</span>
-            </th>
             <th v-for="p in displayPeriods" :key="p.key" class="col-score sortable" :class="{ 'col-sort': currentPeriod === p.key }" @click="switchPeriod(p.key)">
               {{ p.label }}评分<span class="th-arrow" v-if="currentPeriod === p.key">{{ sortAsc ? '▲' : '▼' }}</span>
             </th>
@@ -480,7 +477,6 @@
             <td class="col-ret" :style="{ color: retColor(fund.r1y) }">{{ fmtRetPlain(fund.r1y) }}</td>
             <td class="col-ret" :style="{ color: retColor(fund.r2y) }">{{ fmtRetPlain(fund.r2y) }}</td>
             <td class="col-ret" :style="{ color: retColor(fund.r3y) }">{{ fmtRetPlain(fund.r3y) }}</td>
-            <td class="col-ret" :style="{ color: retColor(fund.r5y) }">{{ fmtRetPlain(fund.r5y) }}</td>
             <td v-for="p in displayPeriods" :key="p.key" class="col-score" :class="{ 'col-sort': currentPeriod === p.key }">
               <span class="score-val" :style="scoreColor(fund[p.key])">{{ fmtScore(fund[p.key]) }}</span>
             </td>
@@ -488,15 +484,6 @@
               <span class="action-btn" :class="{ active: likesMap[fund.c] > 0 }" title="点赞" @click.stop="thumbUp(fund)">
                 <SvgIcon name="thumbs-up" :size="16" />
                 <span class="action-count" v-if="likesMap[fund.c] > 0">{{ likesMap[fund.c] }}</span>
-              </span>
-              <span class="action-btn" :class="{ active: dislikedSet.has(fund.c) }" title="吐槽" @click.stop="thumbDown(fund)">
-                <SvgIcon name="thumbs-down" :size="16" />
-              </span>
-              <span class="action-btn action-add" title="加入组合" @click.stop="openPortfolioPicker(fund)">
-                <SvgIcon name="plus-circle" :size="16" />
-              </span>
-              <span class="action-btn fav" :class="{ active: isFav(fund.c) }" title="关注" @click.stop="toggleFav({ c: fund.c, name: fund.n })">
-                <SvgIcon name="star" :size="16" />
               </span>
             </td>
           </tr>
@@ -520,15 +507,6 @@
               <SvgIcon name="thumbs-up" :size="16" />
               <span class="action-count-sm" v-if="likesMap[fund.c] > 0">{{ likesMap[fund.c] }}</span>
             </span>
-            <span class="action-icon" :class="{ active: dislikedSet.has(fund.c) }" title="吐槽" @click="thumbDown(fund)">
-              <SvgIcon name="thumbs-down" :size="16" />
-            </span>
-            <span class="action-icon" title="加入组合" @click="openPortfolioPicker(fund)">
-              <SvgIcon name="plus-circle" :size="16" />
-            </span>
-            <span class="action-icon fav" :class="{ active: isFav(fund.c) }" title="关注" @click.stop="toggleFav({ c: fund.c, name: fund.n })">
-              <SvgIcon name="star" :size="16" />
-            </span>
           </span>
         </div>
         <div class="fund-card-mgr" v-if="fund.fund_manager">
@@ -545,7 +523,6 @@
           <span :style="{ color: retColor(fund.r1y) }">近1年收益 {{ fmtRetPlain(fund.r1y) }}</span>
           <span :style="{ color: retColor(fund.r2y) }">近2年收益 {{ fmtRetPlain(fund.r2y) }}</span>
           <span :style="{ color: retColor(fund.r3y) }">近3年收益 {{ fmtRetPlain(fund.r3y) }}</span>
-          <span :style="{ color: retColor(fund.r5y) }">近5年收益 {{ fmtRetPlain(fund.r5y) }}</span>
         </div>
         <div class="fund-card-scores">
           <span
@@ -698,10 +675,6 @@
                   <span class="ret-label">近3年</span>
                   <span class="ret-value" :class="retCls(detailFund.r3y)">{{ fmtRet(detailFund.r3y) }}</span>
                 </div>
-                <div class="return-col" v-if="detailFund.r5y != null">
-                  <span class="ret-label">近5年</span>
-                  <span class="ret-value" :class="retCls(detailFund.r5y)">{{ fmtRet(detailFund.r5y) }}</span>
-                </div>
                 <div class="return-col" v-if="detailFund.ytd != null">
                   <span class="ret-label">今年来</span>
                   <span class="ret-value" :class="retCls(detailFund.ytd)">{{ fmtRet(detailFund.ytd) }}</span>
@@ -852,9 +825,9 @@ const periods = [
   { key: 'k5',  label: '5年' },
 ]
 
-// 表格固定展示的评分列：始终显示 1年/2年/3年/5年（点击表头排序不会改变展示列）
+// 表格固定展示的评分列：显示 1年/2年/3年（2026-12-04 按要求去掉 5年评分；点击表头排序不会改变展示列）
 const displayPeriods = computed(() =>
-  periods.filter(p => ['k1', 'k2', 'k3', 'k5'].includes(p.key))
+  periods.filter(p => ['k1', 'k2', 'k3'].includes(p.key))
 )
 
 const riskPeriods = [
@@ -1909,7 +1882,7 @@ function exportCsv() {
     toast('暂无数据可导出', 'error')
     return
   }
-  const headers = ['基金代码', '基金简称', '基金经理', '二级分类', '投资风格', '概念', '行业', '上季规模(亿)', '基金规模(亿)', '规模增长(%)', '费率', '近1年', '近2年', '近3年', '近5年']
+  const headers = ['基金代码', '基金简称', '基金经理', '二级分类', '投资风格', '概念', '行业', '上季规模(亿)', '基金规模(亿)', '规模增长(%)', '费率', '近1年', '近2年', '近3年']
   const periodHeaders = displayPeriods.value.map(p => p.label + '评分')
   const allHeaders = [...headers, ...periodHeaders]
 
@@ -1929,7 +1902,6 @@ function exportCsv() {
       f.r1y != null ? f.r1y : '',
       f.r2y != null ? f.r2y : '',
       f.r3y != null ? f.r3y : '',
-      f.r5y != null ? f.r5y : '',
     ]
     const scores = displayPeriods.value.map(p => (f[p.key] != null ? Number(f[p.key]).toFixed(1) : ''))
     return [...base, ...scores]
