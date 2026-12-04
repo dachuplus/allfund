@@ -240,6 +240,12 @@
               <td><span class="version-current">当前线上</span></td>
             </tr>
             <tr>
+              <td>v4.0.80</td>
+              <td>2026-12-03</td>
+              <td><code>ca6849a3</code></td>
+              <td><span class="version-history">历史版本（一级/二级分类勾选联动修正）</span></td>
+            </tr>
+            <tr>
               <td>v4.0.79</td>
               <td>2026-12-02</td>
               <td><code>bf41e60b</code></td>
@@ -812,7 +818,19 @@
           </span>
         </div>
 
-        <div class="vd-title">v4.0.80 · 本次变更</div>
+        <div class="vd-title">v4.0.81 · 本次变更</div>
+        <div class="vd-row">
+          <span class="vd-key">主要变更</span>
+          <span class="vd-val">
+            <ol class="vd-list">
+              <li><strong>promote 回滚护栏修正</strong>：L3 分母从东财主列表 U 改为 max(切换前生产备份, staging)；数据源扩容导致的新增基金未进本轮 staging，不再误判为切换丢数据并回滚，真实丢数仍会回滚。</li>
+              <li><strong>分类字段取值修正</strong>：<code>get_universe()</code> 改读主列表 <code>row[3]</code>（基金类型）；此前误读 <code>row[2]</code>（基金名称），导致 L1 分类基准错误。</li>
+              <li><strong>覆盖面提示保留</strong>：U 仍写入 <code>fund_scores_meta.interface_total</code>，并在切换后输出覆盖率参考；低于 95% 仅提示，不阻断。</li>
+            </ol>
+          </span>
+        </div>
+
+        <div class="vd-title">v4.0.80 · 2026-12-03（历史）</div>
         <div class="vd-row">
           <span class="vd-key">主要变更</span>
           <span class="vd-val">

@@ -193,7 +193,8 @@ def get_universe():
     per_cat = {}
     for row in raw:
         code = str(row[0]).strip() if row and len(row) > 0 else ''
-        mtype = row[2] if row and len(row) > 2 else ''
+        # 东财 fundcode_search.js 行格式：[code, pinyin_abbr, name, type, pinyin_full]
+        mtype = row[3] if row and len(row) > 3 else ''
         if is_on_exchange(code):
             on_exchange += 1
             continue
@@ -312,7 +313,7 @@ def main():
     print(f'  staging t0 分布: {staging_counts}', flush=True)
     print(f'  prod    t0 分布: {prod_counts}', flush=True)
 
-    # 拉取数据源全量口径（L1 / L3 基准）
+    # 拉取数据源全量口径（L1 基准 + 页面接口总量展示；L3 回滚护栏见切换后）
     print('\n[U] 拉取东方财富全量主列表（数据源全量基准）', flush=True)
     uni = get_universe()
     U = uni['total']
@@ -490,13 +491,20 @@ def main():
     # 是免费实例的高风险点。[2.2] 之后到 [2.6] 之间没有任何读取该视图的步骤，
     # 中间刷新完全冗余；保留 [2.5] 内部刷新与 [2.6] 最终刷新，数据口径不变。
 
-    # ── Layer 3：生产表数量校验（基准=数据源全量 U）────────────────────────
-    # 允许新发基金使生产超过 U；只卡"显著少于 U"（真实丢失）。
-    print('\n[Layer 3] 生产表数量校验（基准=数据源全量 U）', flush=True)
-    ok3 = check(new_total >= U * 0.95,
-                f'生产表全量校验: 生产 {new_total} ≥ 95%×主列表 {U} ({U*0.95:.0f})', 'L3')
+    # ── Layer 3：切换前后数量校验（基准=切换前生产备份 + staging）──────────
+    # 2026-12-04 修正：U（东财主列表）会随数据源扩容单日大幅上涨，新增基金本轮
+    # 尚未进入 staging 时不能被当成「切换写丢」。回滚只针对真实丢失：切换后
+    # 生产不应少于切换前备份或 staging 的 95%；U 仅作覆盖参考与接口总量展示。
+    l3_base = max(backup_n, staging_total)
+    print('\n[Layer 3] 生产表数量校验（基准=max(切换前生产备份, staging)）', flush=True)
+    ok3 = check(new_total >= l3_base * 0.95,
+                f'生产表数量校验: 生产 {new_total} ≥ 95%×{l3_base} ({l3_base*0.95:.0f})', 'L3')
+    if U:
+        coverage = new_total / U * 100
+        cover_note = '通过' if new_total >= U * 0.95 else '提示：数据源扩容/新基金未进本轮 staging，不作为回滚条件'
+        print(f'  ⓘ 数据源覆盖参考: {new_total}/{U} = {coverage:.1f}%（{cover_note}）', flush=True)
     if not ok3:
-        print('  [ERR] 生产表未覆盖数据源全量，从备份恢复', flush=True)
+        print('  [ERR] 切换后生产显著少于切换前基线，从备份恢复', flush=True)
         restore_from_backup(promo_codes, BATCH)
         sys.exit(1)
 
