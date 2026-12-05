@@ -65,38 +65,16 @@ def is_on_exchange(code):
 
 
 def map_type(mt):
-    """主列表 type 字段（如 "混合型基金"/"ETF-场内"/"QDII-股票"）→ (t0一级, t1二级, t1_tt展示)。
-    t1_tt 保留完整主列表类型（经理图鉴展示用）；t0 归一到 fund_scores 大类词汇。
-    与 sync_etfs_to_fund_scores.py / reconcile_fund_universe.py 的口径一致。"""
-    if not mt:
+    """主列表 type 字段 → (t0一级, t1二级, t1_tt展示)。
+
+    2026-12-05 修正：东财 type 已是规范的「一级-二级」结构（如「指数型-股票」
+    「混合型-灵活」「QDII-混合偏股」），t0 就是 split('-')[0]，t1_tt 保留接口原值。
+    旧版关键词猜测把「股票」判断放在「指数」之前，导致「指数型-股票」被误判成
+    股票型、同一只基金 t0 与 t1_tt 前缀矛盾。现与 promote/reconcile 统一口径。"""
+    t = (mt or '').strip()
+    if not t:
         return ('', '', '')
-    t = mt.strip()
-    if 'ETF' in t:
-        base = 'ETF'
-    elif 'LOF' in t:
-        base = 'LOF'
-    elif t.startswith('QDII') or '海外' in t or '全球' in t:
-        base = 'QDII'
-    elif '货币' in t:
-        base = '货币型'
-    elif '债券' in t:
-        base = '债券型'
-    elif '股票' in t:
-        base = '股票型'
-    elif '混合' in t:
-        base = '混合型'
-    elif '指数' in t:
-        base = '指数型'
-    elif 'FOF' in t.upper():
-        base = 'FOF'
-    elif '保本' in t:
-        base = '保本型'
-    elif '理财' in t:
-        base = '理财型'
-    elif '封闭' in t:
-        base = '封闭式'
-    else:
-        base = t
+    base = t.split('-')[0]
     return (base, t, t)
 
 # 整类抓取重试（根治上游瞬时空响应：某大类首页返回空 datas 致 staging 该大类=0、
@@ -846,52 +824,19 @@ def main():
             print(f'  ✗ {FT_MAP[ft]}({ft}): 未拉满 实际 {got} / 声明 {declared} ({ratio*100:.1f}%)')
         else:
             print(f'  ✓ {FT_MAP[ft]}({ft}): 已拉满 实际 {got} / 声明 {declared} ({ratio*100:.1f}%)')
-    # 1.6 第二道防线：与「生产表基线」比对。
-    #     仅按上游声明总数校验防不住「上游整体少报」——10/18 QDII 上游声明就是 115
-    #     （115/115=100% 看起来"拉满"），而生产基线 738，最后仍会走到 promote 报
-    #     「分类灾难性丢失」这种类型错误。故此处直接以生产表既有数量为基线做核对，
-    #     把类型错误在抓取阶段就还原成「数据拉取失败」。
-    #     口径：只比 .OF（本步骤只产场外基金；场内 ETF/LOF 由 5h 步骤单独补充）。
-    print('\n[1.6] 与生产表基线比对（实际抓取 / 生产 .OF 同分类数量）')
-    baseline_fail = []
-    try:
-        raw = run_mgmt_sql("SELECT t0, count(*) AS n FROM fund_scores WHERE c LIKE '%.OF' GROUP BY t0")
-        base_rows = raw if isinstance(raw, list) else (raw.get('rows') or raw.get('data') or [])
-        _CANON = {'股票型基金': '股票型', '混合型基金': '混合型', '债券型基金': '债券型'}
-        base = {}
-        for r in base_rows:
-            key = _CANON.get(r['t0'], r['t0'])
-            base[key] = base.get(key, 0) + r['n']
-        got_map = {}
-        for fund in all_funds:
-            key = _CANON.get(fund.get('t0'), fund.get('t0'))
-            got_map[key] = got_map.get(key, 0) + 1
-        for t0, bn in sorted(base.items(), key=lambda x: -x[1]):
-            gn = got_map.get(t0, 0)
-            # 非规范 / 非本脚本职责分类：只提示不校验。t0='' 是分类未回填的新发基金，
-            # 2026-11-10 累积到 106 只、越过下面的 bn<100 噪声阈值后被误判「远低于生产基线」。
-            if t0 not in BASELINE_CATS:
-                print(f'  - [{t0 or "空分类(新发基金)"}] 非本脚本职责分类，跳过基线校验（生产 {bn} 只）')
-                continue
-            # 货币型不由本脚本抓取（走 fetch_currency_funds.py 的 hb rankhandler 单独接口，
-            # 步骤2d 产出 currency_output.ndjson 后由 import_via_rest 合并）。纳入硬校验会
-            # 恒为 0 → 误杀。此处只提示、不校验。
-            if t0 in NOT_FETCHED_HERE:
-                print(f'  - [{t0}] 本步骤不抓取（由步骤2d 货币基金专用接口产出），跳过基线校验'
-                      f'（生产 {bn} 只）')
-                continue
-            if bn < 100:      # 太小的类不做硬校验，避免噪声误杀
-                continue
-            ratio = gn / bn
-            if ratio < 0.50:
-                baseline_fail.append((t0, gn, bn, ratio * 100))
-                print(f'  ✗ [{t0}] 远低于生产基线: 实际 {gn} / 生产 {bn} ({ratio*100:.1f}%)')
-            elif ratio < 0.95:
-                print(f'  ⚠ [{t0}] 低于生产基线 ({ratio*100:.1f}%): 实际 {gn} / 生产 {bn}（放行，promote 会回钉）')
-            else:
-                print(f'  ✓ [{t0}] 与生产基线一致 ({ratio*100:.1f}%): {gn}/{bn}')
-    except Exception as e:
-        print(f'  [WARN] 生产基线比对跳过（查询失败，不影响 declared 校验）: {e}')
+    # 1.6 「抓全了没」只认数据源：实际抓取 vs 上游声明总数（见 1.5）。
+    # 2026-12-05 移除原「与生产表基线比对」——用户明确要求：核对的是中间表与数据源
+    # 是否一致，不核对中间表与生产的对应关系。基金每天有清盘/新发，生产数量本就与
+    # 当日抓取不同，拿生产表当基准会误杀（历史上 10/18 QDII 声明115/生产738 就误判）。
+    # 抓取脚本 1.5 已用上游 datacount 声明数把关，未拉满直接 sys.exit 不产 staging，
+    # 这才是「抓全了没」的权威判据。此处仅打印各分类实际抓取量供人工观察。
+    print('\n[1.6] 本次实际抓取分类分布（供观察，不与生产比对）')
+    got_map = {}
+    for fund in all_funds:
+        key = fund.get('t0') or '(空分类)'
+        got_map[key] = got_map.get(key, 0) + 1
+    for t0, gn in sorted(got_map.items(), key=lambda x: -x[1]):
+        print(f'  · [{t0}] {gn} 只')
 
     # 1.5b 场内 ETF/LOF 覆盖（非阻塞）：仅告警，不终止流水线
     #     场内基金解析失败多为个别基金无 pingzhongdata（新上市/特殊品种），属常态；
@@ -907,14 +852,12 @@ def main():
     else:
         print('  · 场内 ETF/LOF: 未拉取（主列表为空或跳过）', flush=True)
 
-    if incomplete or baseline_fail:
+    if incomplete:
         print('\n' + '=' * 60)
         print('  ✗ 数据拉取失败：数据未拉满，终止本次运行')
         print('     （不写入 staging、不计算评分、不切换生产；生产 fund_scores 保持不变）')
         for ft, got, declared, pct in incomplete:
             print(f'     - 未达上游声明总数: {FT_MAP[ft]}({ft}) {got}/{declared} ({pct:.1f}%)，已重试 {FT_MAX_RETRY} 次')
-        for t0, gn, bn, pct in baseline_fail:
-            print(f'     - 远低于生产基线: [{t0}] {gn}/{bn} ({pct:.1f}%)')
         print('  说明: 已抓部分保留在中间文件 funds_output_raw.ndjson；请重跑本步骤。')
         print('=' * 60)
         sys.exit(1)

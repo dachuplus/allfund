@@ -78,38 +78,15 @@ def norm_int(code):
 
 
 def map_type(mt):
-    """主列表 type 字段（如 "混合型"/"ETF"/"定开债券型"）→ (t0一级, t1二级, t1_tt展示)。
-    t1_tt 保留完整主列表类型（经理图鉴展示用）；t0 归一到 fund_scores 既有大类词汇。
-    """
-    if not mt:
+    """主列表 type → (t0一级, t1二级, t1_tt展示)。
+
+    2026-12-05 修正：东财 type 已是规范「一级-二级」结构（如「指数型-股票」），
+    t0 就是 split('-')[0]，t1_tt 保留接口原值。旧版关键词猜测会把「指数型-股票」
+    误判成股票型、与 t1_tt 前缀矛盾，现与 promote/fetch/reconcile 统一口径。"""
+    t = (mt or '').strip()
+    if not t:
         return ('', '', '')
-    t = mt.strip()
-    if 'ETF' in t:
-        base = 'ETF'
-    elif 'LOF' in t:
-        base = 'LOF'
-    elif t.startswith('QDII') or '海外' in t or '全球' in t:
-        base = 'QDII'
-    elif '货币' in t:
-        base = '货币型'
-    elif '债券' in t:
-        base = '债券型'
-    elif '股票' in t:
-        base = '股票型'
-    elif '混合' in t:
-        base = '混合型'
-    elif '指数' in t:
-        base = '指数型'
-    elif 'FOF' in t.upper():
-        base = 'FOF'
-    elif '保本' in t:
-        base = '保本型'
-    elif '理财' in t:
-        base = '理财型'
-    elif '封闭' in t:
-        base = '封闭式'
-    else:
-        base = t
+    base = t.split('-')[0]
     return (base, t, t)
 
 
