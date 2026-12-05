@@ -189,10 +189,13 @@ def main():
         batch = codes[i:i + args.batch_size]
         in_list = ','.join(f"'{esc(c)}'" for c in batch)
         # 用 staging 做真源，逐行取目标值，避免二次拼装出错
+        # IS NOT DISTINCT FROM：生产 t1_tt 存在 NULL（实测 1 只），普通 = 在 NULL 上恒 false
+        # 会让这些行漏更新；且 verify 的 <> 对 NULL 也返回 NULL 不计入统计，形成静默失败。
         upd = (
             f'UPDATE public.fund_scores f SET t0 = s.want_t0, t1_tt = s.want_t1_tt '
             f'FROM {STAGING} s WHERE f.c = s.c AND s.c IN ({in_list}) '
-            f'AND f.t0 = s.have_t0 AND f.t1_tt = s.have_t1_tt'
+            f'AND f.t0 IS NOT DISTINCT FROM s.have_t0 '
+            f'AND f.t1_tt IS NOT DISTINCT FROM s.have_t1_tt'
         )
         sql(upd)
         done += len(batch)
@@ -201,7 +204,7 @@ def main():
     # 复核：staging 中所有 c 的 t0/t1_tt 应等于接口原值
     verify = sql(
         f'SELECT count(*) AS bad FROM public.fund_scores f JOIN {STAGING} s ON f.c=s.c '
-        f'WHERE f.t0 <> s.want_t0 OR f.t1_tt <> s.want_t1_tt'
+        f'WHERE f.t0 IS DISTINCT FROM s.want_t0 OR f.t1_tt IS DISTINCT FROM s.want_t1_tt'
     )
     bad = verify[0].get('bad') if isinstance(verify, list) and verify else None
     print(f'\n复核：仍不一致 {bad} 只', flush=True)
