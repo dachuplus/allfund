@@ -75,6 +75,14 @@
         </div>
       </div>
 
+      <!-- 分类确认（2026-12-05）：勾选分类只记状态，点「应用筛选」才查询，避免每点一次就查一次 -->
+      <div class="filter-apply-row">
+        <button class="filter-apply-btn" :class="{ dirty: categoryDirty }" @click="applyCategoryFilter">
+          {{ categoryDirty ? '应用筛选' : '已应用' }}
+        </button>
+        <span v-if="categoryDirty" class="filter-apply-hint">分类已更改，点「应用筛选」生效</span>
+      </div>
+
       <!-- 更多筛选（弹窗入口） -->
       <div class="filter-actions-row">
         <div class="filter-action-btn" @click="openMoreFilter">
@@ -1020,6 +1028,10 @@ const selectAllT0 = ref(false)
 const filterT0 = ref(['混合型'])
 const t1ByGroup = ref({ '混合型': ['混合型-偏股'] })
 const t1All = ref({})
+// 分类「待应用」标记（2026-12-05）：勾选分类只更新状态，点「应用筛选」才触发查询，
+// 避免连选多个分类时每点一次就查一次（慢）。其它筛选（搜索/更多筛选）仍即时生效。
+const categoryDirty = ref(false)
+function applyCategoryFilter() { loadData(true) }
 
 // 从全选状态退出：展开为「所有一级 + 每组全部」，供后续单项取消操作使用
 function leaveSelectAll() {
@@ -1379,6 +1391,8 @@ function withTimeout(promise, ms) {
 }
 
 async function loadData(reset = true, _retryCount = 0) {
+  // 任何一次真实查询都意味着当前分类已生效（含搜索/更多筛选触发的查询），清掉待应用标记
+  categoryDirty.value = false
   if (loading.value && _retryCount === 0) return
   loading.value = true
   loadError.value = false
@@ -1526,7 +1540,7 @@ function toggleT0(val) {
     t1ByGroup.value = {}
     t1All.value = { [val]: true }
     clearMoreFilters()
-    loadData(true)
+    categoryDirty.value = true
     return
   }
   const arr = filterT0.value
@@ -1542,7 +1556,7 @@ function toggleT0(val) {
     t1All.value = { ...t1All.value, [val]: true }
   }
   clearMoreFilters()
-  loadData(true)
+  categoryDirty.value = true
 }
 
 // 一级「全部」勾选/取消：勾选=真全选（所有框都勾、不过滤）；取消=清空到空结果
@@ -1552,7 +1566,7 @@ function clearT0() {
   t1ByGroup.value = {}
   t1All.value = {}
   clearMoreFilters()
-  loadData(true)
+  categoryDirty.value = true
 }
 
 // 一级是否显示勾选：被选中且该组确有二级/全部被选；否则视为未选（结果为空）
@@ -1579,7 +1593,7 @@ function toggleT1(val, t0Key) {
     filterT0.value = t0Key ? [t0Key] : []
     t1ByGroup.value = t0Key ? { [t0Key]: [val] } : {}
     t1All.value = {}
-    loadData(true)
+    categoryDirty.value = true
     return
   }
   if (t1All.value[t0Key]) {
@@ -1589,7 +1603,7 @@ function toggleT1(val, t0Key) {
     const a = { ...t1All.value }; delete a[t0Key]; t1All.value = a
     t1ByGroup.value = { ...t1ByGroup.value, [t0Key]: all }
     if (!all.length) filterT0.value = filterT0.value.filter(v => v !== t0Key)
-    loadData(true)
+    categoryDirty.value = true
     return
   }
   const arr = t1ByGroup.value[t0Key] || []
@@ -1602,7 +1616,7 @@ function toggleT1(val, t0Key) {
     filterT0.value = filterT0.value.filter(v => v !== t0Key)
     const m = { ...t1ByGroup.value }; delete m[t0Key]; t1ByGroup.value = m
   }
-  loadData(true)
+  categoryDirty.value = true
 }
 
 // 勾选该一级的「全部」：t1All[t0]=true，清空该组具体二级，并自动勾上一级
@@ -1613,7 +1627,7 @@ function toggleT1All(t0) {
     filterT0.value = t0 ? [t0] : []
     t1ByGroup.value = {}
     t1All.value = t0 ? { [t0]: true } : {}
-    loadData(true)
+    categoryDirty.value = true
     return
   }
   const on = !t1All.value[t0]
@@ -1629,7 +1643,7 @@ function toggleT1All(t0) {
   }
   t1All.value = a
   t1ByGroup.value = m
-  loadData(true)
+  categoryDirty.value = true
 }
 
 /** 清除所有更多筛选条件（份额回到默认「主代码」） */
@@ -2100,6 +2114,16 @@ onUnmounted(() => {
   content: ''; width: 4px; height: 8px; border: solid #fff;
   border-width: 0 1px 1px 0; transform: rotate(45deg) translateY(-1px);
 }
+/* 分类应用按钮：gov.uk 主按钮风格，方角无阴影；dirty 时高亮，否则禁用态 */
+.filter-apply-row { display: flex; align-items: center; gap: 12px; padding: 6px 0 10px; }
+.filter-apply-btn {
+  font: inherit; font-size: 14px; font-weight: 500;
+  padding: 6px 16px; border: 2px solid transparent; cursor: pointer;
+  background: #b1b4b6; color: #fff; border-radius: 0;
+}
+.filter-apply-btn.dirty { background: #1d70b8; border-color: #1d70b8; }
+.filter-apply-btn.dirty:hover { background: #003078; border-color: #003078; }
+.filter-apply-hint { font-size: 13px; color: #505a5f; }
 /* 二级分类按一级分组：组名加蓝色左边框标识层级，行缩进对齐 */
 .t1-group-row { padding-top: 2px; padding-bottom: 2px; }
 .t1-group-label {

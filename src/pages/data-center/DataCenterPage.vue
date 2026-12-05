@@ -818,7 +818,18 @@
           </span>
         </div>
 
-        <div class="vd-title">v4.0.82 · 本次变更</div>
+        <div class="vd-title">v4.0.84 · 本次变更</div>
+        <div class="vd-row">
+          <span class="vd-key">主要变更</span>
+          <span class="vd-val">
+            <ol class="vd-list">
+              <li><strong>分类筛选加「应用筛选」按钮</strong>：勾选一级/二级分类只更新选择、不再每点一次就查询；连选多个分类后点「应用筛选」一次性生效，避免多次慢查询。搜索 / 更多筛选等仍即时生效。</li>
+              <li><strong>基金分类口径统一为接口原值</strong>：三处抓取脚本 <code>map_type()</code> 改为 <code>t0=type.split('-')[0]</code>、<code>t1_tt=接口原值</code>，不再按关键词猜分类；按此订正 1978 只历史错分类（指数型 5462→7133），分类快照同步刷新。</li>
+            </ol>
+          </span>
+        </div>
+
+        <div class="vd-title">v4.0.82 · 2026-12-04（历史）</div>
         <div class="vd-row">
           <span class="vd-key">主要变更</span>
           <span class="vd-val">
