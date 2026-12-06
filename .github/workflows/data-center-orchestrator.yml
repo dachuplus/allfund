@@ -205,7 +205,10 @@ jobs:
       from_orchestrator: true
     secrets: inherit
 
-  # ⑩ 资产配置/季度评分（最重，8+8 分片已限 max-parallel:1 严格单抓取）+ 刷视图
+  # ⑩ 资产配置（8 片严格单抓取）+ 刷视图
+  # 2026-12-06：季度评分链（quarterly-shard/score/rebuild-combined）已停用，
+  # 由 update-allocation-quarterly.yml 的 enable_quarterly 开关控制（默认 false），
+  # 此处不传该参数即停用；fund_combined 仅用于下载验证、网站不读。恢复时传 true。
   allocation-quarterly:
     if: ${{ !cancelled() && needs['dispatch-queue-gate'].result == 'success' && needs['fund-scale-growth'].result != 'failure' && needs['fund-scale-growth'].result != 'cancelled' && (github.event.inputs.only_task == '' || github.event.inputs.only_task == 'all' || github.event.inputs.only_task == 'allocation-quarterly') }}
     needs: [dispatch-queue-gate, fund-scale-growth]

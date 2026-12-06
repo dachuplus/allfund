@@ -43,6 +43,10 @@ on:
         description: '仅由调度中心调用时置 true；手动/远程触发自动转交调度中心排队，本 workflow 不直接写生产'
         type: boolean
         default: false
+      enable_quarterly:
+        description: '季度评分链总开关（quarterly-shard/quarterly-score/rebuild-combined）。2026-12-06 用户确认停用：fund_combined 仅用于下载验证、网站不读，季度链每日占写库窗口数小时且挡住其它修正。恢复时改为 true 即可，三个 job 的 if 已挂此开关。'
+        type: boolean
+        default: false
   # 手动触发
   workflow_dispatch:
 
@@ -193,7 +197,7 @@ jobs:
   # quarterly-shard：matrix 8 片并行刷 fund_quarterly_scores（仅 quarterly_data）
   # ───────────────────────────────────────────────────────────────
   quarterly-shard:
-    if: ${{ inputs.from_orchestrator }}
+    if: ${{ inputs.from_orchestrator && inputs.enable_quarterly }}
     # 减负 B2（2026-11-27）：原无 needs，与 allocation-shard 同时启动，两条 8 片链
     # 合计 16 job 并发直写生产库，是打满免费实例的主因。现改为等 holder-backfill
     # 完成后再跑，两条分片链串行。2026-11-30 用户要求严格单抓取：max-parallel=1。
@@ -263,7 +267,7 @@ jobs:
   # quarterly-score：单 job 读全量重算横截面评分（必须全量一次算）
   # ───────────────────────────────────────────────────────────────
   quarterly-score:
-    if: ${{ inputs.from_orchestrator }}
+    if: ${{ inputs.from_orchestrator && inputs.enable_quarterly }}
     needs: quarterly-shard
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -322,7 +326,7 @@ jobs:
   # rebuild-combined：基于最新季度评分重建 fund_combined
   # ───────────────────────────────────────────────────────────────
   rebuild-combined:
-    if: ${{ inputs.from_orchestrator }}
+    if: ${{ inputs.from_orchestrator && inputs.enable_quarterly }}
     needs: quarterly-score
     runs-on: ubuntu-latest
     timeout-minutes: 60
