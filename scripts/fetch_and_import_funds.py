@@ -267,12 +267,10 @@ def fetch_funds(ft, attempt=1):
                 # 旧「聚源分类」已废弃删除。f[3] 为空时回落到 FT_MAP[ft] 初值（与 import_via_rest step 2g 兜底一致）。
                 t0 = (f[3].split('-')[0] if f[3] else FT_MAP[ft])
                 t1 = (f[3] if f[3] else FT_MAP[ft])
-                # 天天基金 FundGuideapi 的 ft 是权威一级分类：QDII 类基金必须保留 QDII 一级，
-                # 不可被聚源映射/指数型子类覆盖（否则 QDII 数量骤降、promote 校验整批拒绝）。
-                # 仅当聚源已给出 QDII-* 子类时保留其细分，否则强制归一为 QDII。
-                if ft == 'qdii' and not str(t0).startswith('QDII'):
-                    t0 = 'QDII'
-                    t1 = 'QDII基金'
+                # 2026-12-06 删除旧「QDII 强制归一」：ft=qdii 里含「指数型-海外股票」等接口现成
+                # 分类，强制改成 t0=QDII 会让 t0 与 t1_tt 前缀矛盾（QDII 下挂指数型-海外股票 42 只）。
+                # 用户铁律：一律采用接口原值；promote L1 已不拿生产当基准，旧「数量骤降被拒」理由失效。
+                # f[3] 为空时才回落 FT_MAP[ft] 初值（此时 t0/t1 都是 QDII，仍一致）。
                 # 申购状态: f[18] (1=可申购, 0=暂停申购)
                 sg_val = None
                 if len(f) > 18 and f[18].strip():

@@ -249,39 +249,32 @@ def main():
         print('  ✗ fund_scores_staging 不存在，请先运行 import_via_rest.py --staging', flush=True)
         sys.exit(1)
 
-    # 0a. 归一化 staging.t0 → 天天 7 大类命名
-    print('\n[0a] 归一化 fund_scores_staging.t0 → 天天 7 大类命名', flush=True)
+    # 0a. 分类统一为接口原值（2026-12-06 用户铁律）
+    # 旧版用关键词猜：t1_tt 含「QDII/海外」就强制 t0=QDII，导致「指数型-海外股票」被改成
+    # QDII、与 t1_tt 前缀矛盾（QDII 下挂指数型-海外股票 42 只）。现一律 t0=接口 t1_tt 的
+    # split('-')[0]，与抓取脚本 map_type() 同口径，不再按关键词猜分类。
+    print('\n[0a] 分类统一为接口原值（t0 = split_part(t1_tt, "-", 1)）', flush=True)
     pg("""UPDATE fund_scores_staging
-        SET t0 = CASE
-            WHEN t0 IN ('QDII', 'QDII基金') OR t1_tt LIKE '%QDII%' OR t1_tt LIKE '%海外%' THEN 'QDII'
-            WHEN t1_tt LIKE '指数型%' THEN '指数型'
-            WHEN t1_tt IS NOT NULL THEN split_part(t1_tt, '-', 1)
-            ELSE t0 END
-        WHERE t0 IS DISTINCT FROM (
-            CASE WHEN t0 IN ('QDII', 'QDII基金') OR t1_tt LIKE '%QDII%' OR t1_tt LIKE '%海外%' THEN 'QDII'
-                 WHEN t1_tt LIKE '指数型%' THEN '指数型'
-                 WHEN t1_tt IS NOT NULL THEN split_part(t1_tt, '-', 1)
-                 ELSE t0 END
-        )""")
-    print('  ✓ staging.t0 已归一化', flush=True)
+        SET t0 = split_part(t1_tt, '-', 1)
+        WHERE t1_tt IS NOT NULL AND t1_tt <> ''
+          AND t0 IS DISTINCT FROM split_part(t1_tt, '-', 1)""")
+    print('  ✓ staging.t0 已按接口原值统一', flush=True)
 
-    # 0b. 【最高风控：分类不可漂移】以生产表既有分类为准回钉 staging 分类
-    print('\n[0b] 分类回钉（防漂移）：以生产表既有分类覆盖 staging 同代码分类', flush=True)
+    # 0b. 分类漂移只观察、不回钉（2026-12-06 修正）
+    # 旧版「以生产表分类覆盖 staging」违背用户铁律：生产里的历史错分类（如股票型下挂
+    # 指数型-股票）会把本轮按接口原值抓对的新分类又改回去，导致订正永远被回退。
+    # 清盘/新发每日数量不同，生产表本就不能当分类基准；现仅打印供观察，不改 staging。
+    print('\n[0b] 分类漂移观察（仅诊断，不回钉、不改 staging）', flush=True)
     drift = pg("""SELECT s.t0 AS staging_t0, p.t0 AS prod_t0, count(*) AS n
                   FROM fund_scores_staging s JOIN fund_scores p ON s.c = p.c
                   WHERE s.t0 IS DISTINCT FROM p.t0
                   GROUP BY s.t0, p.t0 ORDER BY n DESC""")
     if drift:
-        print('  ⚠️  检测到分类漂移（已被回钉消除），明细：', flush=True)
-        for d in drift:
-            print(f'     staging[{d["staging_t0"]}] → 生产[{d["prod_t0"]}]: {d["n"]} 只', flush=True)
-        pg("""UPDATE fund_scores_staging s
-              SET t0 = p.t0
-              FROM fund_scores p
-              WHERE s.c = p.c AND s.t0 IS DISTINCT FROM p.t0""")
-        print(f'  ✓ 已回钉 {sum(d["n"] for d in drift)} 只基金分类（消除漂移）', flush=True)
+        print(f'  ⓘ 与生产分类不同共 {sum(d["n"] for d in drift)} 只（本轮以接口原值为准，生产旧值仅供参考）：', flush=True)
+        for d in drift[:15]:
+            print(f'     staging[{d["staging_t0"]}] vs 生产[{d["prod_t0"]}]: {d["n"]} 只', flush=True)
     else:
-        print('  ✓ 无分类漂移', flush=True)
+        print('  ✓ 与生产分类一致', flush=True)
 
     # 0b-2. 指数基金子类归一化证据（仅诊断，不影响流程）
     try:
