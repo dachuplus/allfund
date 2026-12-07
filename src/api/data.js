@@ -584,10 +584,21 @@ async function fetchFundScoresImpl(params = {}) {
         /^(www\.dachu\.me|localhost|127\.0\.0\.1)$/.test(location.hostname))
         ? '/api/fs-count' : 'https://www.dachu.me/api/fs-count'
       const key = import.meta.env.VITE_SUPABASE_ANON_KEY || ''
-      const res = await fetch(`${base}?path=${encodeURIComponent(inner)}`, {
-        headers: key ? { apikey: key, Authorization: `Bearer ${key}` } : {},
-      })
-      const j = await res.json().catch(() => ({}))
+      const hdrs = key ? { apikey: key, Authorization: `Bearer ${key}` } : {}
+      const countUrl = `${base}?path=${encodeURIComponent(inner)}`
+      let res = await fetch(countUrl, { headers: hdrs })
+      let j = await res.json().catch(() => ({}))
+      // 2026-12-07：EdgeOne 对成功计数缓存 5 分钟（s-maxage=300 + stale-while-revalidate），
+      // 夜间写库窗口的瞬时空结果可能被 CDN 缓存，用户持续看到「筛选结果 0 只」即使服务端已恢复
+      // （实测服务端 10 连测均正常）。count=0 时加时间戳绕过 CDN 缓存回源复核一次；
+      // 复核仍为 0 才是真空结果。正常计数路径不受影响，仅多一次请求。
+      if (j.count === 0) {
+        try {
+          const res2 = await fetch(`${countUrl}&_nc=${Date.now()}`, { headers: hdrs, cache: 'no-store' })
+          const j2 = await res2.json().catch(() => ({}))
+          if (typeof j2.count === 'number') j = j2
+        } catch { /* 复核失败则保留首次结果 */ }
+      }
       return { data: [], count: typeof j.count === 'number' ? j.count : null }
     }
     const orderField = sortField || kKey

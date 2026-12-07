@@ -818,7 +818,17 @@
           </span>
         </div>
 
-        <div class="vd-title">v4.0.87 · 本次变更</div>
+        <div class="vd-title">v4.0.88 · 本次变更</div>
+        <div class="vd-row">
+          <span class="vd-key">主要变更</span>
+          <span class="vd-val">
+            <ol class="vd-list">
+              <li><strong>筛选计数防陈旧缓存</strong>：计数接口返回的「筛选结果」被 CDN 缓存 5 分钟，夜间写库窗口的瞬时空结果可能被缓存、导致页面持续显示「0 只 / 没有找到符合条件的基金」。现在计数为 0 时自动绕过缓存回源复核一次，复核仍为 0 才采信，避免误显示空列表。</li>
+            </ol>
+          </span>
+        </div>
+
+        <div class="vd-title">v4.0.87 · 2026-12-07（历史）</div>
         <div class="vd-row">
           <span class="vd-key">主要变更</span>
           <span class="vd-val">
