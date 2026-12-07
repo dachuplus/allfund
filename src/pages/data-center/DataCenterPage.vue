@@ -818,7 +818,19 @@
           </span>
         </div>
 
-        <div class="vd-title">v4.0.84 · 本次变更</div>
+        <div class="vd-title">v4.0.85 · 本次变更</div>
+        <div class="vd-row">
+          <span class="vd-key">主要变更</span>
+          <span class="vd-val">
+            <ol class="vd-list">
+              <li><strong>评分表列顺序调整</strong>：「投资风格 / 概念 / 行业」三列从二级分类后移到「3年评分」列之后（CSV 导出同步）。</li>
+              <li><strong>分类错误根治</strong>：删除抓取脚本的 QDII 强制归一与 promote 的分类回钉/关键词猜测，统一按接口原值；订正 45 只（QDII 下海外股票 42 + 股票型下指数股票 3）。</li>
+              <li><strong>停用季度评分链</strong>：quarterly-shard/score/rebuild-combined 加开关默认关闭（fund_combined 仅下载验证、网站不读），每日省去占写库窗口数小时。</li>
+            </ol>
+          </span>
+        </div>
+
+        <div class="vd-title">v4.0.84 · 2026-12-05（历史）</div>
         <div class="vd-row">
           <span class="vd-key">主要变更</span>
           <span class="vd-val">

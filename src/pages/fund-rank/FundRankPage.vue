@@ -413,9 +413,6 @@
               基金经理<span class="th-arrow" v-if="sortField === 'fund_manager'">{{ sortDir === 'asc' ? '▲' : '▼' }}</span>
             </th>
             <th class="col-t1">二级分类</th>
-            <th class="col-style">投资风格</th>
-            <th class="col-tags">概念</th>
-            <th class="col-tags">行业</th>
             <th class="col-scale sortable" @click="toggleColumnSort('fund_scale_prev')">
               上季规模（亿）<span class="th-arrow" v-if="sortField === 'fund_scale_prev'">{{ sortDir === 'asc' ? '▲' : '▼' }}</span>
             </th>
@@ -443,6 +440,10 @@
             <th v-for="p in displayPeriods" :key="p.key" class="col-score sortable" :class="{ 'col-sort': currentPeriod === p.key }" @click="switchPeriod(p.key)">
               {{ p.label }}评分<span class="th-arrow" v-if="currentPeriod === p.key">{{ sortAsc ? '▲' : '▼' }}</span>
             </th>
+            <!-- 2026-12-07：投资风格/概念/行业三列移到 3年评分 之后（原在二级分类后） -->
+            <th class="col-style">投资风格</th>
+            <th class="col-tags">概念</th>
+            <th class="col-tags">行业</th>
             <th class="col-actions">投票</th>
           </tr>
         </thead>
@@ -459,6 +460,17 @@
               <span v-else>--</span>
             </td>
             <td class="col-t1" :title="fund.t1_tt || fund.t1">{{ fund.t1_tt || fund.t1 || '--' }}</td>
+            <td class="col-scale">{{ fmtFundScale(fund.fund_scale_prev) }}</td>
+            <td class="col-scale">{{ fmtFundScale(fund.fund_scale) }}</td>
+            <td class="col-growth">{{ fmtScaleGrowth(fund.fund_scale_growth) }}</td>
+            <td class="col-fee">{{ fmtManageFee(fund.manage_fee) }}</td>
+            <td class="col-inst">{{ fmtInstPct(fund.inst_hold_pct) }}</td>
+            <td class="col-ret" :style="{ color: retColor(fund.r1y) }">{{ fmtRetPlain(fund.r1y) }}</td>
+            <td class="col-ret" :style="{ color: retColor(fund.r2y) }">{{ fmtRetPlain(fund.r2y) }}</td>
+            <td class="col-ret" :style="{ color: retColor(fund.r3y) }">{{ fmtRetPlain(fund.r3y) }}</td>
+            <td v-for="p in displayPeriods" :key="p.key" class="col-score" :class="{ 'col-sort': currentPeriod === p.key }">
+              <span class="score-val" :style="scoreColor(fund[p.key])">{{ fmtScore(fund[p.key]) }}</span>
+            </td>
             <td class="col-style">
               <span v-if="fund.invest_style" class="style-badge" :title="'投资风格：' + fund.invest_style + '（' + (fund.style_period || '最新报告期') + '）'">{{ fund.invest_style }}</span>
               <span v-else class="tag-empty">--</span>
@@ -476,17 +488,6 @@
                 <span v-if="industryOf(fund).length > 3" class="tag-more" :title="industryOf(fund).slice(3).join('、')">+{{ industryOf(fund).length - 3 }}</span>
               </template>
               <span v-else class="tag-empty">--</span>
-            </td>
-            <td class="col-scale">{{ fmtFundScale(fund.fund_scale_prev) }}</td>
-            <td class="col-scale">{{ fmtFundScale(fund.fund_scale) }}</td>
-            <td class="col-growth">{{ fmtScaleGrowth(fund.fund_scale_growth) }}</td>
-            <td class="col-fee">{{ fmtManageFee(fund.manage_fee) }}</td>
-            <td class="col-inst">{{ fmtInstPct(fund.inst_hold_pct) }}</td>
-            <td class="col-ret" :style="{ color: retColor(fund.r1y) }">{{ fmtRetPlain(fund.r1y) }}</td>
-            <td class="col-ret" :style="{ color: retColor(fund.r2y) }">{{ fmtRetPlain(fund.r2y) }}</td>
-            <td class="col-ret" :style="{ color: retColor(fund.r3y) }">{{ fmtRetPlain(fund.r3y) }}</td>
-            <td v-for="p in displayPeriods" :key="p.key" class="col-score" :class="{ 'col-sort': currentPeriod === p.key }">
-              <span class="score-val" :style="scoreColor(fund[p.key])">{{ fmtScore(fund[p.key]) }}</span>
             </td>
             <td class="col-actions">
               <span class="action-btn" :class="{ active: likesMap[fund.c] > 0 }" title="点赞" @click.stop="thumbUp(fund)">
@@ -1896,9 +1897,10 @@ function exportCsv() {
     toast('暂无数据可导出', 'error')
     return
   }
-  const headers = ['基金代码', '基金简称', '基金经理', '二级分类', '投资风格', '概念', '行业', '上季规模(亿)', '基金规模(亿)', '规模增长(%)', '费率', '近1年', '近2年', '近3年']
+  const headers = ['基金代码', '基金简称', '基金经理', '二级分类', '上季规模(亿)', '基金规模(亿)', '规模增长(%)', '费率', '近1年', '近2年', '近3年']
   const periodHeaders = displayPeriods.value.map(p => p.label + '评分')
-  const allHeaders = [...headers, ...periodHeaders]
+  // 2026-12-07：投资风格/概念/行业三列移到评分之后，与表格列顺序一致
+  const allHeaders = [...headers, ...periodHeaders, '投资风格', '概念', '行业']
 
   const rows = sortedFunds.value.map(f => {
     const base = [
@@ -1906,9 +1908,6 @@ function exportCsv() {
       f.n || '',
       f.fund_manager || '',
       f.t1_tt || f.t1 || '',
-      f.invest_style || '',
-      conceptOf(f).join('、'),
-      industryOf(f).join('、'),
       f.fund_scale_prev != null ? f.fund_scale_prev : '',
       f.fund_scale != null ? f.fund_scale : '',
       f.fund_scale_growth != null ? Number(f.fund_scale_growth).toFixed(2) : '',
@@ -1918,7 +1917,8 @@ function exportCsv() {
       f.r3y != null ? f.r3y : '',
     ]
     const scores = displayPeriods.value.map(p => (f[p.key] != null ? Number(f[p.key]).toFixed(1) : ''))
-    return [...base, ...scores]
+    const tags = [f.invest_style || '', conceptOf(f).join('、'), industryOf(f).join('、')]
+    return [...base, ...scores, ...tags]
   })
 
   const escapeCsv = v => {
