@@ -261,6 +261,16 @@
                 </div>
               </div>
 
+              <!-- 基金状态（2026-12-07）：正常/新发/清盘，多选勾选框，默认只勾「正常」 -->
+              <div class="filter-row">
+                <span class="filter-label">基金状态</span>
+                <div class="filter-chips">
+                  <div v-for="s in FUND_STATUS_OPTIONS" :key="'status-' + s" class="filter-chip check-chip" :class="{ active: filterFundStatus.includes(s) }" @click="toggleFundStatus(s)">
+                    <span class="check-box" :class="{ checked: filterFundStatus.includes(s) }"></span>{{ s }}
+                  </div>
+                </div>
+              </div>
+
               <!-- 基金规模区间（亿元）：多选预设，或自定义区间 -->
               <div class="filter-row">
                 <span class="filter-label">规模</span>
@@ -330,7 +340,7 @@
 
               <!-- 筛选说明 -->
               <div class="filter-tip">
-                注：份额/持有期/规模可<strong>多选</strong>（同一行内多选为「并集」，不同行之间为「且」）。投资风格来自公开网络最新报告期，按季度更新，未披露的产品不显示风格标签；概念/行业标签来自热门板块标签数据，两行多选均为「并集」，跨行也是并集。ETF/LOF/定开/申购状态/单日涨跌/异常基于数据库字段精确筛选；场内/份额类别/持有期基于基金名称识别，可能存在少量误判。「异常」为收益数据合理性校验标注（如单月收益超 100%、债券型收益超上限、各期累计收益几乎相同等数据源脏值特征），名称旁带红标，选基时建议选「否」剔除。持有期按名称中的「7天/30天/1个月/一年」等字样归类；「无限制」指名称不含「持有」字样的产品（即无持有期条款，其中含少量定期开放产品，可用上方「定开」进一步区分）。规模自定义区间与预设区间互斥。<br>
+                注：份额/持有期/规模可<strong>多选</strong>（同一行内多选为「并集」，不同行之间为「且」）。投资风格来自公开网络最新报告期，按季度更新，未披露的产品不显示风格标签；概念/行业标签来自热门板块标签数据，两行多选均为「并集」，跨行也是并集。ETF/LOF/定开/申购状态/单日涨跌/异常基于数据库字段精确筛选；场内/份额类别/持有期基于基金名称识别，可能存在少量误判。「异常」为收益数据合理性校验标注（如单月收益超 100%、债券型收益超上限、各期累计收益几乎相同等数据源脏值特征），名称旁带红标，选基时建议选「否」剔除。持有期按名称中的「7天/30天/1个月/一年」等字样归类；「无限制」指名称不含「持有」字样的产品（即无持有期条款，其中含少量定期开放产品，可用上方「定开」进一步区分）。规模自定义区间与预设区间互斥。<strong>基金状态</strong>默认只勾「正常」；「清盘」为东财接口已下架的历史基金（数据停留在清盘前，不参与靠谱指数排名），「新发」为成立未满 1 年、暂无完整年度收益的产品，需要时勾选即可查看。<br>
               </div>
             </div>
             <div class="more-modal-footer">
@@ -454,7 +464,7 @@
             class="fund-row"
           >
             <td class="col-code"><a :href="eastMoneyUrl(fund.c)" target="_blank" @click.stop>{{ fund.c }}</a></td>
-            <td class="col-name"><a :href="eastMoneyUrl(fund.c)" target="_blank" @click.stop>{{ fund.n || '基金' + fund.c }}</a><span v-if="fund.ret_anomaly" class="anom-badge" title="收益数据异常（疑似单点净值毛刺或源数据脏值），筛选「异常-否」可剔除">异常</span></td>
+            <td class="col-name"><a :href="eastMoneyUrl(fund.c)" target="_blank" @click.stop>{{ fund.n || '基金' + fund.c }}</a><span v-if="fund.fund_status === '清盘'" class="status-badge clear" title="基金已清盘/下架，数据为清盘前历史快照，不参与靠谱指数排名">清盘</span><span v-else-if="fund.fund_status === '新发'" class="status-badge new" title="新发基金（成立未满1年，暂无完整年度收益）">新发</span><span v-if="fund.ret_anomaly" class="anom-badge" title="收益数据异常（疑似单点净值毛刺或源数据脏值），筛选「异常-否」可剔除">异常</span></td>
             <td class="col-manager" :title="fund.fund_manager">
               <router-link v-if="fund.fund_manager" :to="{ name: 'tools-manager', query: { name: fund.fund_manager } }" @click.stop>{{ fund.fund_manager }}</router-link>
               <span v-else>--</span>
@@ -510,6 +520,8 @@
         <div class="fund-card-top">
           <a class="fund-code" :href="eastMoneyUrl(fund.c)" target="_blank" @click.stop>{{ fund.c }}</a>
           <a class="fund-name" :href="eastMoneyUrl(fund.c)" target="_blank" @click.stop>{{ fund.n || '基金' + fund.c }}</a>
+          <span v-if="fund.fund_status === '清盘'" class="status-badge clear" title="基金已清盘/下架，数据为清盘前历史快照，不参与靠谱指数排名">清盘</span>
+          <span v-else-if="fund.fund_status === '新发'" class="status-badge new" title="新发基金（成立未满1年）">新发</span>
           <span v-if="fund.ret_anomaly" class="anom-badge" title="收益数据异常（疑似单点净值毛刺或源数据脏值），筛选「异常-否」可剔除">异常</span>
           <span class="fund-card-actions" @click.stop>
             <span class="action-icon" :class="{ active: likesMap[fund.c] > 0 }" title="点赞" @click="thumbUp(fund)">
@@ -1063,6 +1075,10 @@ const filterLOF = ref('')
 const filterFOF = ref('')
 const filterZZ = ref('')       // 指增（指数增强）：''全部 '1'是 '0'否
 const filterAnomaly = ref('')  // 异常收益标注：''全部 '1'仅看异常 '0'剔除异常
+// 基金状态（2026-12-07）：新发/正常/清盘，多选；默认只勾「正常」，避免清盘/新发污染选基列表。
+// 清盘 = f10 接口扫描确认主列表已下架；新发 = 成立未满1年且无近1年收益；其余为正常。
+const FUND_STATUS_OPTIONS = ['正常', '新发', '清盘']
+const filterFundStatus = ref(['正常'])
 const filterCN = ref('')       // 场内：''全部 '1'是(ETF/LOF/REITs不计联接) '0'否(场外+ETF联接)
 const filterDK = ref(DEFAULT_MORE_FILTERS.dk)  // 定开：默认「否」
 const filterDailyLimit = ref('')
@@ -1451,6 +1467,7 @@ async function loadData(reset = true, _retryCount = 0) {
       sg: filterSG.value || undefined,
       dailyLimit: filterDailyLimit.value || undefined,
       retAnomaly: filterAnomaly.value || undefined,
+      fundStatus: filterFundStatus.value.length ? [...filterFundStatus.value] : undefined,
       scaleRanges: scaleRanges.value.length ? scaleRanges.value : undefined,
       stockMin: numOrUndef(filterStockMin.value),
       stockMax: numOrUndef(filterStockMax.value),
@@ -1534,16 +1551,10 @@ async function refreshData() {
 
 // ========== 交互（分类多选勾选框） ==========
 function toggleT0(val) {
-  // 全选状态下点某个一级：退出全选，只保留被点击的这一级（该组视为「全部」）
-  if (selectAllT0.value) {
-    selectAllT0.value = false
-    filterT0.value = [val]
-    t1ByGroup.value = {}
-    t1All.value = { [val]: true }
-    clearMoreFilters()
-    categoryDirty.value = true
-    return
-  }
+  // 2026-12-07 修正：全选态下点某个一级勾选框，语义应是「取消该一级」，
+  // 而非「只保留该一级」。先展开为显式全选状态，再走下面的幂等 toggle
+  // （已勾→取消，未勾→选中），与勾选框通用行为一致。
+  if (selectAllT0.value) leaveSelectAll()
   const arr = filterT0.value
   const next = arr.includes(val) ? arr.filter(v => v !== val) : [...arr, val]
   filterT0.value = next
@@ -1587,16 +1598,10 @@ function isT1Checked(val, t0Key) {
 
 // 勾选某二级：按一级分组独立记录；勾选时自动勾上其一级，并取消该组「全部」
 function toggleT1(val, t0Key) {
+  // 2026-12-07 修正：全选态下点某二级 = 取消该二级（勾选框幂等），
+  // 先展开为显式全选状态再按正常逻辑处理，不再「只保留被点项」。
+  if (selectAllT0.value) leaveSelectAll()
   const wasChecked = isT1Checked(val, t0Key)
-  if (selectAllT0.value) {
-    // 一级全选态下点某二级：退出全选，只保留该二级
-    selectAllT0.value = false
-    filterT0.value = t0Key ? [t0Key] : []
-    t1ByGroup.value = t0Key ? { [t0Key]: [val] } : {}
-    t1All.value = {}
-    categoryDirty.value = true
-    return
-  }
   if (t1All.value[t0Key]) {
     // 该组「全部」勾选态下点某二级：全部展开为具体二级，并去掉被点的这一项
     // （视觉上所有二级都勾着，点一个 = 取消它，保留其余）
@@ -1622,15 +1627,9 @@ function toggleT1(val, t0Key) {
 
 // 勾选该一级的「全部」：t1All[t0]=true，清空该组具体二级，并自动勾上一级
 function toggleT1All(t0) {
-  if (selectAllT0.value) {
-    // 全选状态下点某组「全部」：退出全选，只保留该一级的全部二级
-    selectAllT0.value = false
-    filterT0.value = t0 ? [t0] : []
-    t1ByGroup.value = {}
-    t1All.value = t0 ? { [t0]: true } : {}
-    categoryDirty.value = true
-    return
-  }
+  // 2026-12-07 修正：全选态下点某组「全部」= 取消该组全部（勾选框幂等）。
+  // 用户截图场景：全选时点「QDII-全部」，期望去掉 QDII 这一组、保留其它。
+  if (selectAllT0.value) leaveSelectAll()
   const on = !t1All.value[t0]
   const a = { ...t1All.value }
   const m = { ...t1ByGroup.value }
@@ -1675,6 +1674,7 @@ function clearMoreFilters() {
   filterInvestStyle.value = []
   filterConceptTags.value = []
   filterIndustryTags.value = []
+  filterFundStatus.value = ['正常']
   tagExpanded.concept = false
   tagExpanded.industry = false
   tagSearch.concept = ''
@@ -1697,6 +1697,7 @@ function openMoreFilter() {
     pcm: filterCashMin.value, pcx: filterCashMax.value,
     pim: filterInstMin.value, pix: filterInstMax.value,
     ist: [...filterInvestStyle.value], ct: [...filterConceptTags.value], it: [...filterIndustryTags.value],
+    fs: [...filterFundStatus.value],
   }
   showMoreFilter.value = true
 }
@@ -1710,6 +1711,7 @@ function cancelMoreFilter() {
     filterFOF.value = moreFilterSnapshot.fof
     filterZZ.value = moreFilterSnapshot.zz
     filterAnomaly.value = moreFilterSnapshot.anom || ''
+    filterFundStatus.value = Array.isArray(moreFilterSnapshot.fs) ? [...moreFilterSnapshot.fs] : ['正常']
     filterCN.value = moreFilterSnapshot.cn
     filterDK.value = moreFilterSnapshot.dk
     filterDailyLimit.value = moreFilterSnapshot.dl
@@ -1767,6 +1769,13 @@ function mToggleFlag(type, val) {
   const next = r.value === val ? '' : val
   r.value = next
   if (type === 'FOF' && next === '1') { selectAllT0.value = false; filterT0.value = []; t1ByGroup.value = {}; t1All.value = {} }
+}
+
+// 基金状态多选（勾选框幂等）：已选点一下取消，未选点一下选中。
+// 与其它「更多筛选」项一致：弹窗内只改状态，点「确认筛选」后生效。
+function toggleFundStatus(val) {
+  const arr = filterFundStatus.value
+  filterFundStatus.value = arr.includes(val) ? arr.filter(x => x !== val) : [...arr, val]
 }
 
 function pickScalePreset(key) {
@@ -2367,6 +2376,22 @@ onUnmounted(() => {
   vertical-align: middle;
   cursor: help;
 }
+
+/* 基金状态标签（2026-12-07，gov.uk 风格：无圆角/无阴影）。
+   清盘=灰底表示该基金已停止更新；新发=浅蓝信息色。默认只显示「正常」无需标签。 */
+.status-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 4px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+  white-space: nowrap;
+  vertical-align: middle;
+  cursor: help;
+}
+.status-badge.clear { background: #b1b4b6; color: #fff; }
+.status-badge.new { background: #1d70b8; color: #fff; }
 
 .fund-card-mgr {
   font-size: 13px; color: var(--text-secondary);

@@ -83,7 +83,10 @@ SELECT
   f.style_period,
   NULL::date AS scale_report_date,
   NULL::date AS allocation_report_date,
-  NULL::date AS style_report_date
+  NULL::date AS style_report_date,
+  -- 2026-12-07：基金状态（正常/新发/清盘）。只能追加到末尾——
+  -- CREATE OR REPLACE VIEW 不允许在中间插列，否则破坏依赖它的 fund_scores_main。
+  f.fund_status
 FROM public.fund_scores f;
 
 GRANT SELECT ON public.v_fund_scores_all TO anon, authenticated, service_role;

@@ -818,7 +818,19 @@
           </span>
         </div>
 
-        <div class="vd-title">v4.0.85 · 本次变更</div>
+        <div class="vd-title">v4.0.86 · 本次变更</div>
+        <div class="vd-row">
+          <span class="vd-key">主要变更</span>
+          <span class="vd-val">
+            <ol class="vd-list">
+              <li><strong>基金状态筛选</strong>：新增「基金状态」标签（正常/新发/清盘），默认只勾「正常」；列表对清盘/新发基金打标记。清盘基金不参与靠谱指数排名。</li>
+              <li><strong>历史清盘基金入库</strong>：从东财 f10 接口扫描全市场代码，抓回 1107 只已下架/清盘基金的历史档案（含清盘前收益/规模/经理），可勾选「清盘」查看。</li>
+              <li><strong>分类勾选框修正</strong>：全选态下点某个分类现在是「取消该项」而非「只保留该项」，勾选框行为符合常规。</li>
+            </ol>
+          </span>
+        </div>
+
+        <div class="vd-title">v4.0.85 · 2026-12-07（历史）</div>
         <div class="vd-row">
           <span class="vd-key">主要变更</span>
           <span class="vd-val">

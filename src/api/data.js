@@ -26,7 +26,7 @@ export async function fetchTouguProducts(filters = {}) {
 // fund_scores 表实际列（核心视图）：代码/名称/分类/详情/评分
 // 合规：不再向前端下发短周期（<3 个月）评分列 k0w/k1m ——《证券投资基金评价业务管理暂行办法》
 // 第十四条第(七)项禁止发布单一指标排名期间少于 3 个月的结果，页面对应周期已一并下架。
-const FUND_SCORES_COLS = 'c,n,t0,t1,t1_tt,sg,daily_change,company,fund_manager,fund_scale,fund_scale_prev,fund_scale_growth,share_scale,manage_fee,custody_fee,sale_fee,found_date,k3m,k6m,k1,k2,k3,k5,k_all,score_grade,r1y,r2y,r3y,r5y,ret_anomaly,stock_pct,bond_pct,cash_pct,inst_hold_pct,invest_style,style_period,tags'
+const FUND_SCORES_COLS = 'c,n,t0,t1,t1_tt,sg,daily_change,company,fund_manager,fund_scale,fund_scale_prev,fund_scale_growth,share_scale,manage_fee,custody_fee,sale_fee,found_date,k3m,k6m,k1,k2,k3,k5,k_all,score_grade,r1y,r2y,r3y,r5y,ret_anomaly,stock_pct,bond_pct,cash_pct,inst_hold_pct,invest_style,style_period,tags,fund_status'
 
 // 分类多选：把同维度的多个取值拼成 PostgREST or 表达式（组内并集）。
 // 中文分类值用 eq."..." 包裹，避免 PostgREST 误解析；空串 t0（新发基金）同样可用 eq.""。
@@ -379,7 +379,7 @@ function tagGroupExpr(selected, flagCol) {
 }
 
 async function fetchFundScoresImpl(params = {}) {
-  const { t0, t1, categoryGroups, search, kKey = 'k1', page = 1, pageSize = 100, sortAsc, etf, lof, dk, sg, zz, dailyLimit, retAnomaly, scaleMin, scaleMax, stockMin, stockMax, bondMin, bondMax, cashMin, cashMax, instMin, instMax, sortField, sortDir, mainCode, holding, shareClasses, holdingPeriods, scaleRanges, investStyles, tagFilters, conceptTagFilters, industryTagFilters, allConceptTags, allIndustryTags, countOnly = false } = params
+  const { t0, t1, categoryGroups, search, kKey = 'k1', page = 1, pageSize = 100, sortAsc, etf, lof, dk, sg, zz, dailyLimit, retAnomaly, scaleMin, scaleMax, stockMin, stockMax, bondMin, bondMax, cashMin, cashMax, instMin, instMax, sortField, sortDir, mainCode, holding, shareClasses, holdingPeriods, scaleRanges, investStyles, tagFilters, conceptTagFilters, industryTagFilters, allConceptTags, allIndustryTags, fundStatus, countOnly = false } = params
   if (supabase) {
     // 列表请求不带 count（22000+ 行 × 30 列曾触发 57014）。精确总数改由
     // countOnly 模式复用同一条过滤链，只 select c + head + count=exact（见下方），
@@ -480,6 +480,12 @@ async function fetchFundScoresImpl(params = {}) {
     // 异常收益标注（2026-10-11）：'1' 仅看异常 / '0' 剔除异常（服务端 ret_anomaly 列）
     if (retAnomaly === '1') query = query.eq('ret_anomaly', true)
     else if (retAnomaly === '0') query = query.eq('ret_anomaly', false)
+    // 基金状态（2026-12-07）：新发/正常/清盘，多选并集，服务端下推 fund_status 列。
+    // 空数组 = 不过滤；单值用 eq，多值用 orGroups 合成（与分类/风格一致，避免中文 in 解析问题）。
+    if (Array.isArray(fundStatus) && fundStatus.length) {
+      if (fundStatus.length === 1) query = query.eq('fund_status', fundStatus[0])
+      else orGroups.push(fundStatus.map(s => `fund_status.eq."${s}"`).join(','))
+    }
     // 基金规模区间（亿元）：服务端下推。多选区间 → or=(and(gte,lte),...)；单区间仍走 gte/lte（与旧行为一致）
     if (scaleRanges && scaleRanges.length) {
       if (scaleRanges.length === 1) {
