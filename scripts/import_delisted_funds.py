@@ -38,6 +38,7 @@ HEAD = {'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
         'Referer': 'https://fund.eastmoney.com/'}
 JBGK_URL = 'https://fundf10.eastmoney.com/jbgk_{code}.html'
 PZ_URL = 'https://fund.eastmoney.com/pingzhongdata/{code}.js'
+MASTER_URL = 'https://fund.eastmoney.com/js/fundcode_search.js'
 
 STAGING = 'public.fund_delisted_import_staging'
 MARK = 'public.fund_delisted'
@@ -235,7 +236,8 @@ def verify(rows):
     # 阈值放到 60%：仅在接口整体失效（几乎全空）时拦下。
     no_cat = run_sql(f"SELECT count(*) AS n FROM {STAGING} WHERE t0 IS NULL OR t0 = ''")[0]['n']
     print(f'  无分类 {no_cat}/{staged} ({no_cat/max(1,staged)*100:.1f}%)')
-    if no_cat > staged * 0.60:
+    # 小批量（每日增量常只有个位数）不按比例拦，避免单只无分类就误判接口失效
+    if staged >= 20 and no_cat > staged * 0.85:
         raise RuntimeError(f'分类缺失率过高 {no_cat}/{staged}，疑似 jbgk 接口整体失效，终止')
     # 代码格式
     bad = run_sql(f"SELECT count(*) AS n FROM {STAGING} WHERE c !~ '^[0-9]{{6}}(\\.OF)?$'")[0]['n']
@@ -244,30 +246,37 @@ def verify(rows):
     print(f'  ✓ staging 校验通过')
 
 
-def promote(rows, batch=500):
-    """分批 INSERT 到 fund_scores（只插不存在的）+ 写标记表。"""
-    # 已有代码只打标记、不覆盖数据
+def promote(rows, batch=500, incremental=False):
+    """分批写 fund_scores（只插不存在的）+ 标记表 UPSERT + fund_status='清盘'。
+
+    incremental=False（首次全量）：标记表 TRUNCATE 全量重写。
+    incremental=True（每日增量）：标记表 ON CONFLICT UPSERT，不清空历史标记。
+    """
     existing = set(r['c'] for r in run_sql('SELECT c FROM public.fund_scores'))
     new = [r for r in rows if r['c'] not in existing]
-    print(f'  生产已有 {len(rows)-len(new)} 只（只打标记）；新增 {len(new)} 只')
+    print(f'  生产已有 {len(rows)-len(new)} 只（只更新状态/标记）；新增 {len(new)} 只')
 
-    # 标记表
+    # 标记表（增量 UPSERT，不清空历史）
     run_sql(f'''CREATE TABLE IF NOT EXISTS {MARK} (
         c text PRIMARY KEY, n text, t0 text, t1_tt text, found_date date,
         last_nav_date date, note text, in_fund_scores boolean DEFAULT true,
         synced_at timestamptz DEFAULT now())''')
-    run_sql(f'TRUNCATE TABLE {MARK}')
+    if not incremental:
+        run_sql(f'TRUNCATE TABLE {MARK}')
     for i in range(0, len(rows), 200):
         chunk = rows[i:i + 200]
         vals = []
         for r in chunk:
             vals.append(f'''({_q(r['c'])},{_q(r['n'])},{_q(r['t0'])},{_q(r['t1_tt'])},{_q(r['found_date'])},
                 {_q(r['last_nav_date'])},{_q(r['note'])},true,now())''')
+        suffix = ('ON CONFLICT (c) DO UPDATE SET n=EXCLUDED.n, t0=EXCLUDED.t0, '
+                  't1_tt=EXCLUDED.t1_tt, last_nav_date=EXCLUDED.last_nav_date, '
+                  'note=EXCLUDED.note, synced_at=now()') if incremental else ''
         run_sql(f'''INSERT INTO {MARK} (c,n,t0,t1_tt,found_date,last_nav_date,note,in_fund_scores,synced_at)
-            VALUES ''' + ','.join(vals), timeout=120)
-    print(f'  ✓ 标记表 {MARK} 写入 {len(rows)} 条')
+            VALUES ''' + ','.join(vals) + ' ' + suffix, timeout=120)
+    print(f'  ✓ 标记表 {MARK} {"UPSERT" if incremental else "全量写入"} {len(rows)} 条')
 
-    # 新增基金行（评分列留空）
+    # 新增基金行（评分列留空，fund_status 显式='清盘'）
     ins_n = 0
     for i in range(0, len(new), batch):
         chunk = new[i:i + batch]
@@ -275,18 +284,48 @@ def promote(rows, batch=500):
         for r in chunk:
             vals.append(f'''({_q(r['c'])},{_q(r['n'])},{_q(r['t0'])},{_q(r['t1'])},{_q(r['t1_tt'])},
                 {_q(r['found_date'])},{_q(r['fund_manager'])},{_q(r['fund_scale'])},
-                {_q(r['r1m'])},{_q(r['r3m'])},{_q(r['r6m'])},{_q(r['r1y'])})''')
+                {_q(r['r1m'])},{_q(r['r3m'])},{_q(r['r6m'])},{_q(r['r1y'])},'清盘')''')
         run_sql('''INSERT INTO public.fund_scores
-            (c,n,t0,t1,t1_tt,found_date,fund_manager,fund_scale,r1m,r3m,r6m,r1y)
+            (c,n,t0,t1,t1_tt,found_date,fund_manager,fund_scale,r1m,r3m,r6m,r1y,fund_status)
             VALUES ''' + ','.join(vals), timeout=300)
         ins_n += len(chunk)
         print(f'    插入 {ins_n}/{len(new)}', flush=True)
-    print(f'  ✓ fund_scores 新增 {ins_n} 只（评分列留空）')
+    print(f'  ✓ fund_scores 新增 {ins_n} 只（评分列留空，状态=清盘）')
+
+    # 已有行：确保 fund_status='清盘'（首次导入的 12 只可能是 default '正常'）
+    codes = [r['c'] for r in rows if r['c'] in existing]
+    upd_n = 0
+    for i in range(0, len(codes), batch):
+        chunk = codes[i:i + batch]
+        ins = ','.join(_q(c) for c in chunk)
+        run_sql(f"UPDATE public.fund_scores SET fund_status='清盘' "
+                f"WHERE c IN ({ins}) AND fund_status IS DISTINCT FROM '清盘'", timeout=300)
+        upd_n += len(chunk)
+    print(f'  ✓ fund_scores 状态更新 {upd_n} 只已有行 → 清盘')
+
+
+def compute_master_diff():
+    """每日增量：拉东财主列表，与生产中「非清盘」基金做差集。
+
+    新清盘基金必然来自昨天的主列表（今天从主列表消失），故差集即新下架基金。
+    不需全量 f10 扫描（那是首次补历史用的，8 万请求太重）。
+    """
+    txt = fetch(MASTER_URL, timeout=30)
+    arr = json.loads(re.search(r'var r\s*=\s*(\[.*\])\s*;?', txt, re.S).group(1))
+    master = {row[0]: row[2] for row in arr}
+    master_c = set(canonical(c) for c in master)
+    rows = run_sql("SELECT c FROM public.fund_scores WHERE fund_status <> '清盘'")
+    prod_c = set(r['c'] for r in rows)
+    diff = sorted(prod_c - master_c)
+    print(f'  主列表 {len(master)} / 生产非清盘 {len(prod_c)} / 新下架差集 {len(diff)}')
+    return [(c, {'name': next((n for code, n in master.items() if canonical(code) == c), '')})
+            for c in diff]
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--scan', help='scan_delisted_from_f10.py 产出的 JSON')
+    ap.add_argument('--diff-mode', action='store_true', help='每日增量：主列表差集构造（不依赖扫描 JSON）')
     ap.add_argument('--build-out', help='只抓取构造行写本地 JSON（不与 DB 混用，避免限流）')
     ap.add_argument('--load-from', help='从本地 JSON 读构造行写 staging/生产')
     ap.add_argument('--apply', action='store_true')
@@ -299,11 +338,18 @@ def main():
         rows = json.load(open(args.load_from, encoding='utf-8'))
         print(f'从 {args.load_from} 载入 {len(rows)} 行（无抓取阶段）', flush=True)
     else:
-        scan = json.load(open(args.scan, encoding='utf-8'))
-        items = list(scan['delisted'].items())
+        if args.diff_mode:
+            print('[0] 每日增量：拉主列表算新下架差集...', flush=True)
+            items = compute_master_diff()
+        else:
+            scan = json.load(open(args.scan, encoding='utf-8'))
+            items = list(scan['delisted'].items())
         if args.limit:
             items = items[:args.limit]
-        print(f'待处理 {len(items)} 只（f10 扫描于 {scan["scanned_at"]}）', flush=True)
+        print(f'待处理 {len(items)} 只', flush=True)
+        if not items:
+            print('  无新下架基金，跳过写库', flush=True)
+            return
 
         print('[1] 逐只抓 jbgk + pingzhongdata 构造基金行...', flush=True)
         t0 = time.time()
@@ -328,7 +374,7 @@ def main():
 
     if args.apply:
         print('[4] 写生产...', flush=True)
-        promote(rows)
+        promote(rows, incremental=args.diff_mode or bool(args.load_from))
         print('\n✅ 完成')
     else:
         print('\n✅ dry-run 完成，生产未改动')

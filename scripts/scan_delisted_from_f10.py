@@ -73,26 +73,39 @@ def parse_pz(body):
 
 
 def probe(code):
+    """网络错误（502/超时）与「真不存在」必须分开：前者重试，后者才算 miss。
+    否则代理抖动会把大量存在基金误判为不存在（实测 32 并发 5.3 万 502 → 漏检）。"""
+    import time as _t
     _stat['total'] += 1
-    try:
-        status, raw = fetch(PZ_URL.format(code=code))
-        if status == 200 and raw:
-            body = raw.decode('utf-8', 'ignore')
-            # 排除重定向到首页的空壳（某些不存在代码返回 200 但是 HTML）
-            if 'fS_name' not in body:
+    for attempt in range(4):
+        try:
+            status, raw = fetch(PZ_URL.format(code=code), timeout=15)
+            if status == 200 and raw:
+                body = raw.decode('utf-8', 'ignore')
+                # 空壳页（不存在）约 3924 字节且无 fS_name；真实基金页 >1 万字节
+                if 'fS_name' not in body:
+                    _stat['miss'] += 1
+                    return (code, None)
+                name, last = parse_pz(body)
+                _stat['ok'] += 1
+                return (code, {'name': name, 'last_nav_date': last, 'has_data': True})
+            _stat['miss'] += 1
+            return (code, None)
+        except urllib.error.HTTPError as e:
+            if e.code in (404, 301):
                 _stat['miss'] += 1
                 return (code, None)
-            name, last = parse_pz(body)
-            _stat['ok'] += 1
-            return (code, {'name': name, 'last_nav_date': last, 'has_data': True})
-        _stat['miss'] += 1
-        return (code, None)
-    except urllib.error.HTTPError as e:
-        _stat['miss'] += 1
-        return (code, None)
-    except Exception:
-        _stat['err'] += 1
-        return (code, None)
+            if attempt < 3:
+                _t.sleep(1 + attempt)
+                continue
+            _stat['err'] += 1
+            return (code, None)
+        except Exception:
+            if attempt < 3:
+                _t.sleep(1 + attempt)
+                continue
+            _stat['err'] += 1
+            return (code, None)
 
 
 def expand_range(spec):
@@ -116,6 +129,8 @@ def main():
     ap.add_argument('--codes', help='代码清单文件（每行一个），与 --range 合并')
     ap.add_argument('--out', help='扫描结果 JSON 路径')
     ap.add_argument('--workers', type=int, default=32)
+    ap.add_argument('--stale-days', type=int, default=30,
+                    help='净值停滞阈值：最后净值日距今 > N 天判为清盘（默认 30）')
     ap.add_argument('--dry-run', action='store_true')
     args = ap.parse_args()
 
@@ -145,31 +160,54 @@ def main():
                       f'无数据 {_stat["miss"]}  错误 {_stat["err"]}  {el:.0f}s', flush=True)
 
     print(f'\n扫描完成: {len(codes)} 个代码，pingzhongdata 有数据 {len(found)} 个，'
-          f'耗时 {time.time()-t0:.0f}s', flush=True)
+          f'错误 {_stat["err"]}，耗时 {time.time()-t0:.0f}s', flush=True)
+    # 错误率硬校验：网络错误过多说明代理限流/抖动，残缺结果不可信，禁止用于写库
+    err_rate = _stat['err'] / max(1, len(codes))
+    if err_rate > 0.05:
+        raise RuntimeError(f'扫描错误率 {err_rate*100:.1f}% ({_stat["err"]}/{len(codes)}) 过高，'
+                           f'结果不可信，请降低并发后重扫')
 
-    master = load_master()
-    # 代码归一化：场内裸码，场外 .OF（与 canonical_fund_code 一致）
+    # 纯 f10 判据（2026-12-07 用户要求：不用主列表差集）：
+    #   pingzhongdata 有数据 + 最后净值日距今 > stale_days 天 = 清盘/停止更新。
+    #   实测清盘停在 95/116/3045 天前，存续基金距今 4 天，区分度极大。
+    #   主列表仅作参考对照（是否仍收录），不参与判定——避免主列表更新滞后漏检。
     def canonical(c):
         return c if (c.startswith('5') or c.startswith('15') or c.startswith('16')) else c + '.OF'
-    master_c = set(canonical(c) for c in master)
+    try:
+        master = load_master()
+        master_c = set(canonical(c) for c in master)
+    except Exception as e:
+        print(f'  [warn] 主列表参考读取失败（不影响 f10 净值判定）: {e}', flush=True)
+        master, master_c = {}, set()
 
+    today = datetime.date.today()
     delisted = {}
     for code, info in found.items():
-        key = canonical(code)
-        if key not in master_c:
+        last = info.get('last_nav_date') or ''
+        if not last:
+            continue  # 无净值序列（货币/新发无数据），不判定，避免误标
+        try:
+            lag = (today - datetime.date.fromisoformat(last)).days
+        except Exception:
+            continue
+        if lag > args.stale_days:
+            key = canonical(code)
             delisted[key] = {
                 'name': info['name'],
-                'last_nav_date': info['last_nav_date'],
-                'master_name': master.get(code, ''),
+                'last_nav_date': last,
+                'lag': lag,
+                'in_master': key in master_c,  # 参考：仍在主列表的停滞基金需人工关注
             }
-    print(f'主列表存续 {len(master)}；f10 扫描命中 {len(found)}；'
-          f'其中主列表已下架/清盘 {len(delisted)} 只', flush=True)
+    still = sum(1 for v in delisted.values() if v['in_master'])
+    print(f'f10 命中 {len(found)}；净值停滞 >{args.stale_days} 天判清盘 {len(delisted)} 只；'
+          f'其中仍在主列表 {still} 只（仅参考）', flush=True)
 
     payload = {
         'scanned_at': datetime.datetime.now(datetime.timezone.utc).astimezone().isoformat(),
         'scan_ranges': args.range,
         'scanned_codes': len(codes),
         'f10_has_data': len(found),
+        'stale_days': args.stale_days,
         'master_count': len(master),
         'delisted_count': len(delisted),
         'delisted': delisted,
@@ -182,7 +220,7 @@ def main():
     if args.dry_run:
         print('\n[dry-run] 前 20 只下架基金:', flush=True)
         for k, v in list(delisted.items())[:20]:
-            print(f'  {k:<12} {v["name"][:24]:<26} 最后净值 {v["last_nav_date"]}', flush=True)
+            print(f'  {k:<12} {v["name"][:24]:<26} 停在 {v["last_nav_date"]} ({v["lag"]}天)', flush=True)
 
 
 if __name__ == '__main__':

@@ -1,0 +1,110 @@
+name: 历史清盘基金回补（4-9 段代码扫描）
+
+# 2026-12-07 新增：补齐 4-9 开头的历史清盘基金（00-02/15-16 段已于此前入库 1107 只）。
+# 一次性历史回补任务——脚本固化在仓库，可重复执行（只 INSERT 生产没有的代码，幂等）。
+# 判据（纯 f10，不用主列表差集）：pingzhongdata 有数据 + 最后净值日距今 > 30 天 = 清盘。
+#   实测清盘停在 95/116/3045 天前，存续距今 4 天，区分度极大。
+#
+# 流程：scan_delisted_from_f10.py（4-9 段 81000 码 → delisted JSON）
+#       → import_delisted_funds.py --build-out（抓 jbgk 分类 + pingzhongdata 明细）
+#       → --load-from --apply（staging → 校验 → 写 fund_scores/fund_delisted）
+#
+# 独立 schedule 已停用：手动触发自动转交调度中心排队；只在 from_orchestrator=true 时写库。
+# 不刷新物化视图（由调度中心链尾 refresh-main-view 统一做，遵守单写库铁律）。
+# 放在 runner 执行：本地沙箱代理对 f10 高并发触发 502，runner 直连稳定。
+
+on:
+  workflow_call:
+    inputs:
+      from_orchestrator:
+        description: '仅由调度中心调用时置 true；手动触发自动转交调度中心排队'
+        type: boolean
+        default: false
+      workers:
+        description: 'f10 扫描并发数（runner 直连，默认 24）'
+        type: string
+        default: '24'
+      stale_days:
+        description: '净值停滞阈值天数（默认 30）'
+        type: string
+        default: '30'
+
+permissions:
+  contents: read
+
+jobs:
+  delegate-to-orchestrator:
+    if: ${{ !inputs.from_orchestrator }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: 转交调度中心排队
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TASK: delisted-backfill
+        run: |
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -X POST \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${REPO}/actions/workflows/data-center-orchestrator.yml/dispatches" \
+            -d "{\"ref\":\"main\",\"inputs\":{\"only_task\":\"${TASK}\"}}")
+          if [ "$status" != "204" ]; then echo "转交调度中心失败：HTTP $status"; exit 1; fi
+          echo "已转交调度中心：only_task=${TASK}（本 workflow 不直接写生产）"
+
+  delisted-backfill:
+    if: ${{ inputs.from_orchestrator }}
+    runs-on: ubuntu-latest
+    # 4-9 段 81000 码 scan（runner 直连 24 并发约 20-30min）+ 构造 jbgk/pz + staging 写库
+    timeout-minutes: 120
+    env:
+      SUPABASE_MGMT_TOKEN: ${{ secrets.SUPABASE_MGMT_TOKEN }}
+      SUPABASE_PAT: ${{ secrets.SUPABASE_MGMT_TOKEN }}
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: 安装依赖
+        run: pip install requests psycopg2-binary
+
+      - name: 生成 4-9 段代码清单（81 个前缀 × 1000）
+        run: |
+          python3 - <<'PY'
+          prefixes = """400 410 420 450 457 460 470 471 472 481 482 483 485 486 487
+          501 502 506 508 510 511 512 513 515 516 517 518 519 520 526 530 531 539
+          540 541 550 551 560 561 562 563 570 571 573 580 581 582 583 585 588 589
+          590 610 620 630 650 660 671 673 675 686 688 690 700 710 720 730 740 750
+          762 770 880 881 882 890 910 940 952 959 960 970""".split()
+          with open('/tmp/codes49.txt', 'w') as f:
+              for p in prefixes:
+                  for i in range(1000):
+                      f.write(f"{p}{i:03d}\n")
+          print(f"生成 {len(prefixes)*1000} 个代码，前缀 {len(prefixes)} 个")
+          PY
+
+      - name: f10 净值停滞扫描（纯 f10 判据，错误率 >5% 直接失败）
+        run: |
+          python3 -u scripts/scan_delisted_from_f10.py \
+            --codes /tmp/codes49.txt \
+            --workers ${{ inputs.workers }} \
+            --stale-days ${{ inputs.stale_days }} \
+            --out /tmp/f10_scan_49.json
+
+      - name: 构造基金行（jbgk 分类原值 + pingzhongdata 明细，纯抓取不写库）
+        run: |
+          python3 -u scripts/import_delisted_funds.py \
+            --scan /tmp/f10_scan_49.json \
+            --build-out /tmp/delisted_rows_49.json \
+            --workers 16
+
+      - name: staging → 校验 → 写生产（增量 UPSERT，幂等）
+        run: |
+          python3 -u scripts/import_delisted_funds.py \
+            --load-from /tmp/delisted_rows_49.json \
+            --apply

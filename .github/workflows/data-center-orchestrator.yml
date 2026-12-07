@@ -84,6 +84,8 @@ on:
           - sunday-gate
           - invest-style
           - movie-ratings-weekly
+          - delisted-daily
+          - delisted-backfill
 
 jobs:
   # ⓪ 排队门：等待更早的编排器 run 结束，确保同一时刻只有一个 run 进入写库链。
@@ -394,6 +396,28 @@ jobs:
       skip_run: ${{ needs['sunday-gate'].outputs.run == 'false' }}
     secrets: inherit
 
+  # ㉒ 每日清盘基金检测（2026-12-07）：纯 f10 净值停滞判据，不依赖主列表。
+  #     放在写库链末尾、refresh 之前，避免阻塞其它写库 job（单写库铁律）。
+  #     更新 fund_scores.fund_status + fund_delisted 标记表，不自己刷新物化视图。
+  delisted-daily:
+    needs: [dispatch-queue-gate, movie-ratings-weekly]
+    if: ${{ !cancelled() && needs['dispatch-queue-gate'].result == 'success' && needs['movie-ratings-weekly'].result != 'failure' && needs['movie-ratings-weekly'].result != 'cancelled' && (github.event.inputs.only_task == '' || github.event.inputs.only_task == 'all' || github.event.inputs.only_task == 'delisted-daily') }}
+    uses: ./.github/workflows/delisted-daily.yml
+    with:
+      from_orchestrator: true
+    secrets: inherit
+
+  # ㉓ 历史清盘基金回补（4-9 段）：一次性补存量，每晚全链默认跳过（81000 码太重且无意义）。
+  #     仅在手动 only_task=delisted-backfill 时执行；脚本/判据已固化，可重复跑（幂等只 INSERT 新增）。
+  #     父 workflow delisted-backfill.yml 手动触发时自动 dispatch only_task=delisted-backfill 到这里。
+  delisted-backfill:
+    needs: [dispatch-queue-gate, delisted-daily]
+    if: ${{ !cancelled() && needs['dispatch-queue-gate'].result == 'success' && needs['delisted-daily'].result != 'failure' && needs['delisted-daily'].result != 'cancelled' && github.event.inputs.only_task == 'delisted-backfill' }}
+    uses: ./.github/workflows/delisted-backfill.yml
+    with:
+      from_orchestrator: true
+    secrets: inherit
+
   # ───────────────────────────────────────────────────────────────
   # 链尾唯一一次刷新主份额物化视图（2026-11-28 减负，2026-11-29 修正 needs）
   # all 写库任务的 fund_scores_main 刷新统一收口到这里：整链只做一次全量重建，
@@ -415,7 +439,8 @@ jobs:
             fund-scale-growth, allocation-quarterly, tag-funds, tougu-daily,
             macro-history, monday-gate, dtip-weekly, stock-pk-weekly, monthly-gate,
             ai-pk-monthly, quarterly-gate, refresh-fund-scale-quarterly,
-            news-spa-crawl, toujiao-crawl, media-dashboard, invest-style, movie-ratings-weekly]
+            news-spa-crawl, toujiao-crawl, media-dashboard, invest-style, movie-ratings-weekly,
+            delisted-daily, delisted-backfill]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 30

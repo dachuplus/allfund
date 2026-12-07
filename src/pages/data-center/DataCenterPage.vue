@@ -818,7 +818,18 @@
           </span>
         </div>
 
-        <div class="vd-title">v4.0.86 · 本次变更</div>
+        <div class="vd-title">v4.0.87 · 本次变更</div>
+        <div class="vd-row">
+          <span class="vd-key">主要变更</span>
+          <span class="vd-val">
+            <ol class="vd-list">
+              <li><strong>清盘检测每日自动化</strong>：新增「每日清盘基金检测」纳入调度中心夜间 CI，直接用东财 f10 的净值停滞判据（最后净值日距今 &gt; 30 天 = 清盘，实测清盘停 95~3045 天、存续仅 4 天），不再依赖主列表差集（主列表更新滞后会漏检）。抓数 → staging → 校验 → 生产，不自刷物化视图，由链尾统一刷新。</li>
+              <li><strong>4-9 开头历史回补</strong>：新增 4-9 段（81 个前缀、8.1 万代码）清盘基金回补 workflow，放 GitHub runner 直连扫描（本地代理高并发会 502），幂等只新增；补齐此前只扫了 00-02/15-16 段的历史缺口。</li>
+            </ol>
+          </span>
+        </div>
+
+        <div class="vd-title">v4.0.86 · 2026-12-07（历史）</div>
         <div class="vd-row">
           <span class="vd-key">主要变更</span>
           <span class="vd-val">

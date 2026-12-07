@@ -1,0 +1,85 @@
+name: 每日清盘基金检测（f10 净值停滞判据）
+
+# 2026-12-07 新增：从东财 f10 直接判断基金是否清盘，不依赖主列表差集。
+# 判据：pingzhongdata 的最后净值日距今 > 30 天 = 已清盘/停止更新。
+#   实测清盘基金停在 95~3045 天前，存续基金距今 4 天，区分度极大。
+#   f10 没有明确「状态」字段（jbgk 全文搜不到终止/清算/状态），净值是唯一可靠信号。
+#
+# 写库：staging→校验→标记表 UPSERT + fund_scores.fund_status UPDATE。
+# 不刷新物化视图（由调度中心链尾 refresh-main-view 统一做，遵守单写库铁律）。
+#
+# 独立 schedule 已停用：统一由调度中心 data-center-orchestrator.yml 串行调用。
+
+on:
+  workflow_call:
+    inputs:
+      from_orchestrator:
+        description: '仅由调度中心调用时置 true；手动触发自动转交调度中心排队'
+        type: boolean
+        default: false
+      skip_run:
+        description: '由调度中心日期门控透传（本任务每日跑，通常 false）'
+        type: boolean
+        default: false
+      limit:
+        description: '只处理前 N 只（0=全量），调试用'
+        type: string
+        default: '0'
+      workers:
+        description: 'f10 并发数（实测 >8 会触发代理 502，默认 8）'
+        type: string
+        default: '8'
+
+permissions:
+  contents: read
+
+jobs:
+  delegate-to-orchestrator:
+    if: ${{ !inputs.from_orchestrator }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: 转交调度中心排队
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TASK: delisted-daily
+        run: |
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -X POST \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${REPO}/actions/workflows/data-center-orchestrator.yml/dispatches" \
+            -d "{\"ref\":\"main\",\"inputs\":{\"only_task\":\"${TASK}\"}}")
+          if [ "$status" != "204" ]; then echo "转交调度中心失败：HTTP $status"; exit 1; fi
+          echo "已转交调度中心：only_task=${TASK}（本 workflow 不直接写生产）"
+
+  delisted-daily:
+    if: ${{ inputs.from_orchestrator }}
+    runs-on: ubuntu-latest
+    # 全量约 2.9 万只 f10 请求、并发 8，实测约 250 只/20s → 约 40 分钟，给足余量
+    timeout-minutes: 90
+    env:
+      SUPABASE_MGMT_TOKEN: ${{ secrets.SUPABASE_MGMT_TOKEN }}
+      SUPABASE_PAT: ${{ secrets.SUPABASE_MGMT_TOKEN }}
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: 安装依赖
+        run: pip install requests psycopg2-binary
+
+      - name: f10 净值停滞检测 + staging→校验→写生产
+        if: ${{ !inputs.skip_run }}
+        run: |
+          LIMIT_ARG=""
+          if [ "${{ inputs.limit }}" != "0" ] && [ -n "${{ inputs.limit }}" ]; then
+            LIMIT_ARG="--limit ${{ inputs.limit }}"
+          fi
+          python3 -u scripts/sync_delisted_daily.py --apply \
+            --workers ${{ inputs.workers }} $LIMIT_ARG
