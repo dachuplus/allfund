@@ -2101,10 +2101,16 @@ onUnmounted(() => {
   padding: 4px 12px; font-size: 16px; color: var(--link);
   cursor: pointer; text-decoration: underline; text-underline-offset: 4px;
   text-decoration-color: transparent; transition: text-decoration-color 0.15s;
+  border-bottom: 2px solid transparent; /* 选中态粗线占位，避免布局跳动 */
 }
 .filter-chip:hover { text-decoration-color: var(--link); }
+/* 选中态强标识（2026-12-08）：原样式 active 仅把颜色设成和普通项相同的 #1d70b8、
+   并去掉下划线，导致「主代码/定开否/持有期无限制」等默认选中项看不出已选中。
+   改为与 ValuationPage/SignalPage 一致的 gov.uk 风格：加粗 + 蓝底浅色块 + 底部粗线。
+   无圆角/阴影/渐变，方角纯色块。 */
 .filter-chip.active {
-  color: #1d70b8; font-weight: 400; text-decoration: none;
+  color: #0b0c0c; font-weight: 700; text-decoration: none;
+  background: #e8f1f8; border-bottom-color: #1d70b8;
 }
 .chip-cnt {
   font-size: 12px; font-weight: 400; color: var(--text-secondary);

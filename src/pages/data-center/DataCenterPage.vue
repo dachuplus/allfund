@@ -818,7 +818,17 @@
           </span>
         </div>
 
-        <div class="vd-title">v4.0.88 · 本次变更</div>
+        <div class="vd-title">v4.0.89 · 本次变更</div>
+        <div class="vd-row">
+          <span class="vd-key">主要变更</span>
+          <span class="vd-val">
+            <ol class="vd-list">
+              <li><strong>更多筛选项选中态可视化</strong>：修复「更多筛选」弹窗里默认选中的项（主代码、定开=否、持有期=无限制等）看不出已选中的问题。原样式把选中项颜色设成与普通项相同的蓝色并去掉下划线，视觉上毫无区别；现改为加粗 + 浅蓝底 + 底部粗线（gov.uk 方角风格，与估值/信号页一致），一眼可辨哪些条件已生效。</li>
+            </ol>
+          </span>
+        </div>
+
+        <div class="vd-title">v4.0.88 · 2026-12-07（历史）</div>
         <div class="vd-row">
           <span class="vd-key">主要变更</span>
           <span class="vd-val">
