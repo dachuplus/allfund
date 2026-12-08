@@ -2097,20 +2097,26 @@ onUnmounted(() => {
 }
 .filter-select:focus { outline: 3px solid #ffdd00; outline-offset: 0; }
 .filter-chips { display: flex; flex-wrap: wrap; gap: 0; flex: 1; }
+/* 2026-12-08：更多筛选项统一为打钩形式（与一级/二级分类一致）。
+   原样式 active 仅把颜色设成和普通项相同的 #1d70b8 并去掉下划线，
+   默认选中项（主代码/定开否/持有期无限制）完全看不出已选中。
+   用伪元素画方角勾选框，不改模板：每个选项前一个小方框，选中蓝底白勾。
+   gov.uk 风格：方角、无圆角/阴影/渐变/emoji。 */
 .filter-chip {
-  padding: 4px 12px; font-size: 16px; color: var(--link);
-  cursor: pointer; text-decoration: underline; text-underline-offset: 4px;
-  text-decoration-color: transparent; transition: text-decoration-color 0.15s;
-  border-bottom: 2px solid transparent; /* 选中态粗线占位，避免布局跳动 */
+  position: relative; padding: 4px 10px 4px 26px; font-size: 16px;
+  color: var(--link); cursor: pointer;
 }
-.filter-chip:hover { text-decoration-color: var(--link); }
-/* 选中态强标识（2026-12-08）：原样式 active 仅把颜色设成和普通项相同的 #1d70b8、
-   并去掉下划线，导致「主代码/定开否/持有期无限制」等默认选中项看不出已选中。
-   改为与 ValuationPage/SignalPage 一致的 gov.uk 风格：加粗 + 蓝底浅色块 + 底部粗线。
-   无圆角/阴影/渐变，方角纯色块。 */
-.filter-chip.active {
-  color: #0b0c0c; font-weight: 700; text-decoration: none;
-  background: #e8f1f8; border-bottom-color: #1d70b8;
+.filter-chip::before {
+  content: ''; position: absolute; left: 4px; top: 50%;
+  transform: translateY(-50%); width: 16px; height: 16px;
+  border: 1px solid #505a5f; background: #fff; box-sizing: border-box;
+}
+.filter-chip.active { color: #0b0c0c; font-weight: 700; }
+.filter-chip.active::before { background: #1d70b8; border-color: #1d70b8; }
+.filter-chip.active::after {
+  content: ''; position: absolute; left: 9px; top: calc(50% - 5px);
+  width: 4px; height: 8px; border: solid #fff;
+  border-width: 0 1px 1px 0; transform: rotate(45deg);
 }
 .chip-cnt {
   font-size: 12px; font-weight: 400; color: var(--text-secondary);
