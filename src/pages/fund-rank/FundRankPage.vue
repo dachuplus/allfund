@@ -2106,18 +2106,23 @@ onUnmounted(() => {
   position: relative; padding: 4px 10px 4px 26px; font-size: 16px;
   color: var(--link); cursor: pointer;
 }
-.filter-chip::before {
+/* 伪元素方框只给「更多筛选」弹窗里的纯文字筛选项（份额/场内/ETF/定开等）。
+   一级/二级分类项同时带 check-chip 类、模板里已有真实 check-box 方框，
+   必须排除，否则两个方框叠加（2026-12-08 回归修复）。 */
+.filter-chip:not(.check-chip)::before {
   content: ''; position: absolute; left: 4px; top: 50%;
   transform: translateY(-50%); width: 16px; height: 16px;
   border: 1px solid #505a5f; background: #fff; box-sizing: border-box;
 }
 .filter-chip.active { color: #0b0c0c; font-weight: 700; }
-.filter-chip.active::before { background: #1d70b8; border-color: #1d70b8; }
-.filter-chip.active::after {
+.filter-chip:not(.check-chip).active::before { background: #1d70b8; border-color: #1d70b8; }
+.filter-chip:not(.check-chip).active::after {
   content: ''; position: absolute; left: 9px; top: calc(50% - 5px);
   width: 4px; height: 8px; border: solid #fff;
   border-width: 0 1px 1px 0; transform: rotate(45deg);
 }
+/* check-chip（分类项/基金状态）用模板里的真实 check-box，左内边距无需为伪元素预留 */
+.filter-chip.check-chip { padding-left: 10px; }
 .chip-cnt {
   font-size: 12px; font-weight: 400; color: var(--text-secondary);
   margin-left: 4px; font-variant-numeric: tabular-nums;
