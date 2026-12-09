@@ -240,10 +240,16 @@
               <td><span class="version-current">当前线上</span></td>
             </tr>
             <tr>
+              <td>v4.0.90</td>
+              <td>2026-12-08</td>
+              <td><code>bc145003</code></td>
+              <td><span class="version-history">历史版本（修复分类项双方框回归）</span></td>
+            </tr>
+            <tr>
               <td>v4.0.89</td>
               <td>2026-12-08</td>
               <td><code>d6935e20</code></td>
-              <td><span class="version-history">历史版本（更多筛选项改打钩形式；本版修复分类项双方框回归）</span></td>
+              <td><span class="version-history">历史版本（更多筛选项改打钩形式）</span></td>
             </tr>
             <tr>
               <td>v4.0.80</td>

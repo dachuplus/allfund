@@ -109,6 +109,72 @@ function renderInline(text) {
 }
 
 /**
+ * GFM 表格解析：把已 escapeHtml 的行数组中的表格块渲染为 <table>。
+ * 支持的语法（表头行 + 分隔行 + 若干数据行）：
+ *   | 列1 | 列2 |
+ *   | :--- | ---: |
+ *   | 值1 | 值2 |
+ * 分隔行每格必须是 :?-{3,}:?（冒号可选，3 个以上横杠），列数须与表头一致。
+ * 单元格用 \| 转义竖线（split 时只在未转义的 | 处切分）。
+ * 返回 { html, end }（end 为表格占用的最后一行下标），或 null（本行不是表格）。
+ */
+function splitTableRow(line) {
+  // 去掉行首/行尾的可选 |（转义的 \| 不算结尾分隔符）
+  let s = line.trim()
+  if (s.startsWith('|')) s = s.slice(1)
+  if (s.endsWith('|') && !s.endsWith('\\|')) s = s.slice(0, -1)
+  // 占位符法处理 \|（比负向后顾正则兼容性更好），再按 | 切分后还原
+  const PH = '\u0001BAR\u0001'
+  s = s.replace(/\\\|/g, PH)
+  return s.split('|').map((c) => c.trim().split(PH).join('|'))
+}
+function isTableDivider(line) {
+  const cells = splitTableRow(line)
+  return cells.length > 0 && cells.every((c) => /^:?-{3,}:?$/.test(c))
+}
+function tryRenderTable(lines, start) {
+  const headerLine = lines[start]
+  if (typeof headerLine !== 'string' || !headerLine.includes('|')) return null
+  const dividerLine = lines[start + 1]
+  if (typeof dividerLine !== 'string' || !isTableDivider(dividerLine)) return null
+  const headers = splitTableRow(headerLine)
+  const aligns = splitTableRow(dividerLine).map((c) => {
+    const left = c.startsWith(':')
+    const right = c.endsWith(':')
+    return left && right ? 'center' : right ? 'right' : left ? 'left' : ''
+  })
+  if (aligns.length !== headers.length) return null
+
+  const alignAttr = (i) => (aligns[i] ? ' style="text-align:' + aligns[i] + '"' : '')
+  // 包一层 .table-scroll：移动端窄屏可横向滚动，避免表格挤变形
+  let html = '<div class="table-scroll"><table><thead><tr>'
+  headers.forEach((h, i) => { html += '<th' + alignAttr(i) + '>' + renderInline(h) + '</th>' })
+  html += '</tr></thead><tbody>'
+  let end = start + 1
+  for (let i = start + 2; i < lines.length; i++) {
+    const row = lines[i]
+    // 数据行须含 |，且不能是空行/另一个分隔行/块级标记，避免吞掉后续正文
+    if (typeof row !== 'string' || !row.includes('|') || isTableDivider(row)) break
+    if (/^\s*$/.test(row) || /^(#{1,4})\s|^\s*[-*+]\s|^\s*\d+\.\s|^>|^```|^:::|^<hr/.test(row)) break
+    const cells = splitTableRow(row)
+    // 列数对齐表头：多出的列并入末列（避免内容丢失），不足补空
+    const normalized = cells.slice(0, headers.length)
+    if (cells.length > headers.length) {
+      normalized[headers.length - 1] = cells.slice(headers.length - 1).join('|')
+    }
+    while (normalized.length < headers.length) normalized.push('')
+    html += '<tr>'
+    for (let j = 0; j < headers.length; j++) {
+      html += '<td' + alignAttr(j) + '>' + renderInline(normalized[j]) + '</td>'
+    }
+    html += '</tr>'
+    end = i
+  }
+  html += '</tbody></table></div>'
+  return { html, end }
+}
+
+/**
  * 渲染块级容器内的内容（对齐 / 自定义样式容器共用，保留段落/列表/标题等块级结构）。
  * 输入为已 escapeHtml 的行数组（由 renderMarkdown 转入），不再二次转义。
  */
@@ -130,7 +196,16 @@ function renderBlockContent(lines) {
     if (inList) { html += '</' + inList + '>'; inList = null }
   }
 
-  for (const line of lines) {
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    // GFM 表格（须在列表/分隔线之前判断，分隔行本身形似分隔线）
+    const tbl = tryRenderTable(lines, i)
+    if (tbl) {
+      flushPara(); closeList()
+      html += tbl.html
+      i = tbl.end
+      continue
+    }
     // 标题
     const h = line.match(/^(#{1,4})\s+(.*)$/)
     if (h) {
@@ -277,6 +352,16 @@ export function renderMarkdown(md) {
       } else {
         alignBuf.push(line)
       }
+      continue
+    }
+
+    // GFM 表格（须在分隔线之前：表头下方分隔行形似分隔线，先由 tryRenderTable 整体消费）
+    const tbl = tryRenderTable(lines, n)
+    if (tbl) {
+      flushPara()
+      closeList()
+      html += tbl.html
+      n = tbl.end
       continue
     }
 

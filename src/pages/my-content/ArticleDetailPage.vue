@@ -347,6 +347,13 @@ watch(() => route.params.id, (newId) => {
   border-top: 1px solid var(--border);
   margin: var(--space-lg) 0;
 }
+/* GFM 表格：方角、细边框、表头浅灰底（gov.uk 风格，无圆角/阴影） */
+.dp-content :deep(table) { width: 100%; border-collapse: collapse; margin: 0 0 var(--space-md); font-size: 15px; }
+.dp-content :deep(th),
+.dp-content :deep(td) { border: 1px solid var(--border); padding: 8px 10px; text-align: left; vertical-align: top; }
+.dp-content :deep(th) { background: #f3f2f1; font-weight: 700; }
+.dp-content :deep(.table-scroll) { width: 100%; overflow-x: auto; margin: 0 0 var(--space-md); }
+.dp-content :deep(.table-scroll table) { margin: 0; min-width: 480px; }
 .dp-content :deep(.align-left) { text-align: left; }
 .dp-content :deep(.align-center) { text-align: center; }
 .dp-content :deep(.align-right) { text-align: right; }

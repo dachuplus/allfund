@@ -538,6 +538,44 @@ function applyCodeBlock() {
 }
 
 /**
+ * 把剪贴板里的 HTML 表格转成 GFM Markdown 表格语法。
+ * 从 Word / Excel / WPS / 网页复制的表格，剪贴板 text/html 里带 <table>，
+ * textarea 只能收纯文本，故先转成 | 列 | 语法再插入，渲染端已支持 GFM 表格。
+ * 返回空串表示不是表格（交给后续代码识别逻辑）。
+ */
+function htmlTableToMarkdown(html) {
+  if (!html || !/<table[\s>]/i.test(html)) return ''
+  try {
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    const table = doc.querySelector('table')
+    if (!table) return ''
+    const rows = []
+    for (const tr of table.querySelectorAll('tr')) {
+      const cells = []
+      for (const cell of tr.querySelectorAll('th, td')) {
+        // <br> 在 textContent 里不产字符，先替换成空格，避免相邻文字粘连
+        cell.querySelectorAll('br').forEach((br) => br.replaceWith(doc.createTextNode(' ')))
+        let t = (cell.textContent || '').replace(/\s+/g, ' ').trim()
+        t = t.replace(/\|/g, '\\|') // 转义单元格内竖线，避免破坏列结构
+        cells.push(t)
+      }
+      if (cells.length) rows.push(cells)
+    }
+    if (!rows.length) return ''
+    const colCount = Math.max.apply(null, rows.map((r) => r.length))
+    if (!colCount) return ''
+    rows.forEach((r) => { while (r.length < colCount) r.push('') })
+    const lines = []
+    lines.push('| ' + rows[0].join(' | ') + ' |')
+    lines.push('| ' + Array(colCount).fill('---').join(' | ') + ' |')
+    for (let i = 1; i < rows.length; i++) lines.push('| ' + rows[i].join(' | ') + ' |')
+    return lines.join('\n')
+  } catch {
+    return ''
+  }
+}
+
+/**
  * 粘贴时自动识别多行代码：若粘贴内容含换行、且未被 ``` 围栏包裹、
  * 且看起来像代码（含常见语法特征），则自动包成代码块，避免丢失格式。
  */
@@ -545,6 +583,27 @@ function onPaste(e) {
   const ta = textarea.value
   if (!ta) return
   const cd = e.clipboardData || (window.clipboardData)
+  // 优先处理 HTML 表格：转成 GFM 表格语法插入（textarea 只收纯文本）
+  const html = cd ? cd.getData('text/html') : ''
+  const mdTable = htmlTableToMarkdown(html)
+  if (mdTable) {
+    e.preventDefault()
+    const start = ta.selectionStart
+    const end = ta.selectionEnd
+    const val = form.value.content
+    const before = val.substring(0, start)
+    const after = val.substring(end)
+    const prefix = before && !before.endsWith('\n') ? '\n' : ''
+    const suffix = after && !after.startsWith('\n') ? '\n' : ''
+    const snippet = prefix + mdTable + suffix
+    form.value.content = before + snippet + after
+    const caret = start + snippet.length
+    nextTick(() => {
+      ta.focus()
+      ta.selectionStart = ta.selectionEnd = caret
+    })
+    return
+  }
   const text = cd ? cd.getData('text') : ''
   if (!text || !text.includes('\n')) return
   // 已经是用 ``` 包裹的代码块则保持原样
@@ -1124,6 +1183,13 @@ onMounted(async () => {
 .ed-preview :deep(pre code) { background: transparent; color: #fff; padding: 0; white-space: pre; }
 .ed-preview :deep(img) { max-width: 100%; display: block; margin: 12px 0; }
 .ed-preview :deep(hr) { border: none; border-top: 1px solid var(--border); margin: 24px 0; }
+/* GFM 表格：方角、细边框、表头浅灰底（gov.uk 风格，无圆角/阴影） */
+.ed-preview :deep(table) { width: 100%; border-collapse: collapse; margin: 0 0 var(--space-md); font-size: 15px; }
+.ed-preview :deep(th),
+.ed-preview :deep(td) { border: 1px solid var(--border); padding: 8px 10px; text-align: left; vertical-align: top; }
+.ed-preview :deep(th) { background: #f3f2f1; font-weight: 700; }
+.ed-preview :deep(.table-scroll) { width: 100%; overflow-x: auto; margin: 0 0 var(--space-md); }
+.ed-preview :deep(.table-scroll table) { margin: 0; min-width: 480px; }
 .ed-preview :deep(.align-left) { text-align: left; }
 .ed-preview :deep(.align-center) { text-align: center; }
 .ed-preview :deep(.align-right) { text-align: right; }
