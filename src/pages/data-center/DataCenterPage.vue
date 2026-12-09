@@ -240,6 +240,12 @@
               <td><span class="version-current">当前线上</span></td>
             </tr>
             <tr>
+              <td>v4.0.92</td>
+              <td>2026-12-09</td>
+              <td><code>814bcf1a</code></td>
+              <td><span class="version-history">历史版本（基金经理列直跳天天基金经理页）</span></td>
+            </tr>
+            <tr>
               <td>v4.0.91</td>
               <td>2026-12-09</td>
               <td><code>d3e20c93</code></td>

@@ -1305,14 +1305,39 @@ function eastMoneyUrl(code) {
   return `https://fund.eastmoney.com/${pureCode}.html`
 }
 
-// 基金代码+姓名 → 天天基金经理页 ID（静态映射 public/manager_ids.json）
+// 基金代码+姓名 → 天天基金经理页 ID（静态映射，CI 每晚生成推 manager-data 分支）
+// 读取顺序：同源代理 → jsDelivr → raw → 本地 public 基线（与分类数据同款模式，
+// CI 推分支后前端即时读到最新，无需重新部署前端）。结构校验后才采用。
 // 按 (代码, 姓名) 精确匹配消歧同名；多经理/查不到时降级回站内图鉴。
 const managerIds = ref({})
-function loadManagerIds() {
-  fetch('/manager_ids.json')
-    .then(r => r.ok ? r.json() : Promise.reject())
-    .then(d => { managerIds.value = d || {} })
-    .catch(() => { managerIds.value = {} })
+const MANAGER_IDS_SOURCES = [
+  () => `/api/manager-ids?t=${Date.now()}`,
+  () => `https://cdn.jsdelivr.net/gh/dachuplus/allfund@manager-data/manager_ids.json?t=${Date.now()}`,
+  () => `https://raw.githubusercontent.com/dachuplus/allfund/manager-data/manager_ids.json?t=${Date.now()}`,
+  () => `/manager_ids.json?t=${Date.now()}`, // 随站点部署的本地基线
+]
+function validManagerIds(d) {
+  return !!(d && typeof d === 'object' && !Array.isArray(d) && Object.keys(d).length >= 10000)
+}
+async function loadManagerIds() {
+  for (const makeUrl of MANAGER_IDS_SOURCES) {
+    try {
+      const ctrl = new AbortController()
+      const timer = setTimeout(() => ctrl.abort(), 10000)
+      let res
+      try {
+        res = await fetch(makeUrl(), { signal: ctrl.signal, cache: 'no-store' })
+      } finally {
+        clearTimeout(timer)
+      }
+      if (!res.ok) continue
+      const data = await res.json()
+      if (validManagerIds(data)) { managerIds.value = data; return }
+    } catch (e) {
+      // 这一层失败，继续尝试下一个源
+    }
+  }
+  managerIds.value = {}
 }
 function managerLink(fund) {
   // 全部直跳天天基金经理页，不经过站内图鉴。

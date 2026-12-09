@@ -607,6 +607,29 @@ jobs:
           # 独立数据分支，不碰 main，避开本地↔GitHub 字节一致对账（与 pcf-data 同款模式）
           python3 scripts/push_category_data.py --src public/fund-categories.json
 
+      - name: 步骤5k — 生成基金经理跳转映射（只读聚合+校验）
+        timeout-minutes: 20
+        continue-on-error: true
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_PAT: ${{ secrets.SUPABASE_MGMT_TOKEN }}
+        run: |
+          echo "============================================"
+          echo "  步骤5k: 生成 public/manager_ids.json"
+          echo "  线上经理接口(全量含fundCodes) + 生产 fund_scores 经理名消歧同名，"
+          echo "  生成 {基金代码:{姓名:经理ID}} 映射，供评分表经理名直跳天天基金。"
+          echo "  不写库；生成后推 manager-data 分支，前端即时读到最新。"
+          echo "  开始时间: $(date '+%Y-%m-%d %H:%M:%S')"
+          echo "============================================"
+          python3 scripts/build_manager_ids.py
+
+      - name: 推送经理跳转到 manager-data 分支
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 scripts/push_manager_ids.py --src public/manager_ids.json
+
       - name: 数据更新通知
         if: ${{ failure() || cancelled() }}
         run: |
