@@ -240,6 +240,12 @@
               <td><span class="version-current">当前线上</span></td>
             </tr>
             <tr>
+              <td>v4.0.91</td>
+              <td>2026-12-09</td>
+              <td><code>d3e20c93</code></td>
+              <td><span class="version-history">历史版本（博客文章支持表格：粘贴 HTML 表格转 GFM + 渲染/样式）</span></td>
+            </tr>
+            <tr>
               <td>v4.0.90</td>
               <td>2026-12-08</td>
               <td><code>bc145003</code></td>

@@ -466,7 +466,8 @@
             <td class="col-code"><a :href="eastMoneyUrl(fund.c)" target="_blank" @click.stop>{{ fund.c }}</a></td>
             <td class="col-name"><a :href="eastMoneyUrl(fund.c)" target="_blank" @click.stop>{{ fund.n || '基金' + fund.c }}</a><span v-if="fund.fund_status === '清盘'" class="status-badge clear" title="基金已清盘/下架，数据为清盘前历史快照，不参与靠谱指数排名">清盘</span><span v-else-if="fund.fund_status === '新发'" class="status-badge new" title="新发基金（成立未满1年，暂无完整年度收益）">新发</span><span v-if="fund.ret_anomaly" class="anom-badge" title="收益数据异常（疑似单点净值毛刺或源数据脏值），筛选「异常-否」可剔除">异常</span></td>
             <td class="col-manager" :title="fund.fund_manager">
-              <router-link v-if="fund.fund_manager" :to="{ name: 'tools-manager', query: { name: fund.fund_manager } }" @click.stop>{{ fund.fund_manager }}</router-link>
+              <a v-if="managerLink(fund)" :href="managerLink(fund).href" target="_blank" rel="noopener" @click.stop>{{ fund.fund_manager }}</a>
+              <router-link v-else-if="fund.fund_manager" :to="{ name: 'tools-manager', query: { name: fund.fund_manager } }" @click.stop>{{ fund.fund_manager }}</router-link>
               <span v-else>--</span>
             </td>
             <td class="col-t1" :title="fund.t1_tt || fund.t1">{{ fund.t1_tt || fund.t1 || '--' }}</td>
@@ -531,7 +532,8 @@
           </span>
         </div>
         <div class="fund-card-mgr" v-if="fund.fund_manager">
-          <router-link :to="{ name: 'tools-manager', query: { name: fund.fund_manager } }" @click.stop>{{ fund.fund_manager }}</router-link>
+          <a v-if="managerLink(fund)" :href="managerLink(fund).href" target="_blank" rel="noopener" @click.stop>{{ fund.fund_manager }}</a>
+          <router-link v-else :to="{ name: 'tools-manager', query: { name: fund.fund_manager } }" @click.stop>{{ fund.fund_manager }}</router-link>
         </div>
         <div class="fund-card-tags">
           <span v-if="fund.invest_style" class="style-badge" :title="'投资风格：' + fund.invest_style + '（' + (fund.style_period || '最新报告期') + '）'">{{ fund.invest_style }}</span>
@@ -1303,6 +1305,35 @@ function eastMoneyUrl(code) {
   return `https://fund.eastmoney.com/${pureCode}.html`
 }
 
+// 基金代码+姓名 → 天天基金经理页 ID（静态映射 public/manager_ids.json）
+// 按 (代码, 姓名) 精确匹配消歧同名；多经理/查不到时降级回站内图鉴。
+const managerIds = ref({})
+function loadManagerIds() {
+  fetch('/manager_ids.json')
+    .then(r => r.ok ? r.json() : Promise.reject())
+    .then(d => { managerIds.value = d || {} })
+    .catch(() => { managerIds.value = {} })
+}
+function managerLink(fund) {
+  // 全部直跳天天基金经理页，不经过站内图鉴。
+  // 按 (代码, 姓名) 精确匹配消歧同名；多经理整串匹配不到时按顿号取第一位。
+  if (!fund || !fund.fund_manager) return null
+  const code = String(fund.c || '').split('.')[0]
+  const byName = managerIds.value[code]
+  if (!byName) return null
+  let id = byName[fund.fund_manager]
+  if (!id) {
+    // 多经理（如「漆志伟、胡柯」）整串对不上，逐段取第一个能匹配的
+    const parts = String(fund.fund_manager).replace(/，/g, '、').split('、')
+    for (const p of parts) {
+      const pName = p.trim()
+      if (pName && byName[pName]) { id = byName[pName]; break }
+    }
+  }
+  if (id) return { href: `https://fund.eastmoney.com/manager/${id}.html` }
+  return null
+}
+
 function fmtUpdateTime(tsq) {
   if (!tsq) return ''
   try {
@@ -1968,6 +1999,7 @@ onMounted(() => {
   loadData()
   loadMeta()
   loadTagMeta()
+  loadManagerIds()
   syncTableScrollWidth()
 })
 onActivated(() => {
