@@ -241,9 +241,9 @@ const routes = [
     meta: {
       tab: 'blog',
       feature: 'content-blog',
-      title: '博客 · 个人观点',
-      description: 'ALLFUND-博客：分享个人观点与研究文章，仅代表个人观点，不构成投资建议。',
-      keywords: 'ALLFUND,博客,个人观点,研究文章'
+      title: '观点 · 个人观点',
+      description: 'ALLFUND-观点：分享个人观点与研究文章，仅代表个人观点，不构成投资建议。',
+      keywords: 'ALLFUND,观点,个人观点,研究文章'
     }
   },
   {
@@ -252,9 +252,9 @@ const routes = [
     meta: {
       tab: 'blog',
       feature: 'content-blog',
-      title: '博客文章',
-      description: 'ALLFUND-博客文章：个人观点与研究文章。',
-      keywords: 'ALLFUND,博客,个人观点'
+      title: '观点文章',
+      description: 'ALLFUND-观点文章：个人观点与研究文章。',
+      keywords: 'ALLFUND,观点,个人观点'
     }
   },
   {
