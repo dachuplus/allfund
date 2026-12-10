@@ -240,6 +240,12 @@
               <td><span class="version-current">当前线上</span></td>
             </tr>
             <tr>
+              <td>v4.0.93</td>
+              <td>2026-12-10</td>
+              <td><code>0cb392de</code></td>
+              <td><span class="version-history">历史版本（经理映射接入调度中心每晚 CI）</span></td>
+            </tr>
+            <tr>
               <td>v4.0.92</td>
               <td>2026-12-09</td>
               <td><code>814bcf1a</code></td>

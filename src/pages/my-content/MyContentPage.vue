@@ -303,14 +303,14 @@ const { featureEnabled } = useFeatureFlags()
 const isBlogMode = computed(() => route.meta?.tab === 'blog')
 // 二级分类导航：
 //  - 博客模式（/blog 路由）：仅「博客」一个分类（独立一级 Tab）
-//  - 娱乐模式（/content 路由）：看板 / 影视 / 评分 / 美食 / 工具 / 游戏 / 奥数 / 语文 / 英文 / 信奥
+//  - 娱乐模式（/content 路由）：看板 / 9+1 / 片库 / 美食 / 工具 / 游戏 / 奥数 / 语文 / 英文 / 信奥
 const category = ref(isBlogMode.value ? 'blog' : 'dashboard')
 const categories = computed(() => isBlogMode.value
   ? [{ key: 'blog', label: '博客', feature: 'content-blog' }]
   : [
       { key: 'dashboard', label: '看板', feature: 'content-dashboard' },
-      { key: 'film', label: '影视', feature: 'content-film' },
-      { key: 'rating', label: '评分', feature: 'content-rating' },
+      { key: 'film', label: '9+1', feature: 'content-film' },
+      { key: 'rating', label: '片库', feature: 'content-rating' },
       { key: 'food', label: '美食', feature: 'content-food' },
       { key: 'tool', label: '工具', feature: 'content-tool' },
       { key: 'game', label: '游戏', feature: 'content-game' },
