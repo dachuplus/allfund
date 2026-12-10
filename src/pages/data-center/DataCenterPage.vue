@@ -240,6 +240,12 @@
               <td><span class="version-current">当前线上</span></td>
             </tr>
             <tr>
+              <td>v4.0.94</td>
+              <td>2026-12-10</td>
+              <td><code>957deca9</code></td>
+              <td><span class="version-history">历史版本（娱乐二级 tab 改名：影视→9+1、评分→片库）</span></td>
+            </tr>
+            <tr>
               <td>v4.0.93</td>
               <td>2026-12-10</td>
               <td><code>0cb392de</code></td>

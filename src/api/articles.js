@@ -8,7 +8,7 @@
  *  - 公开只读已发布文章；作者可读/写/删自己的全部（含草稿）。
  *  - article_authors 白名单中的邮箱，或被授予「内容」权限的用户（has_content_permission()）可写。
  */
-import { supabase, rewriteSupabaseUrl } from './supabase.js'
+import { supabase, rewriteSupabaseUrl, getSupabaseAnonKey } from './supabase.js'
 import { useAuth } from '../composables/useAuth.js'
 
 /** 当前登录邮箱（发文 author_email 必须与此一致） */
@@ -468,36 +468,95 @@ async function compressBody(obj) {
   }
 }
 
-/** 从 Supabase 内部存储同步读取 access_token（零网络开销）
+/** 从 Supabase 内部存储同步读取完整 session（零网络开销）
  *
- * supabase-js v2 用 auth.storageKey 作为 localStorage key（如 sb-xxx-auth-token），
- * 值为 JSON { current: { access_token, ... }, expires_at }。
- * 直接从 supabase.auth.storage 读取，不依赖硬编码 key 名。
+ * supabase-js v2 用 auth.storageKey 作为 localStorage key（如 sb-xxx-auth-token）。
+ * 本项目 session 由 LoginDialog 手写为顶层结构 {access_token, refresh_token, expires_at, user}
+ * （见 LoginDialog.vue:351），兼容旧 {current:{...}} 结构。
  */
-function getAccessToken() {
+function readSession() {
   try {
     const raw = supabase.auth.storage.getItem(supabase.auth.storageKey)
     if (!raw) return null
     const data = JSON.parse(raw)
-    return data?.current?.access_token || data?.access_token || null
+    return data?.current || data || null
   } catch { return null }
+}
+
+/**
+ * 取一个「有效」的 access_token：临近过期/已过期时用 refresh_token 换新。
+ *
+ * 背景（2026-12-10 根因）：主客户端 autoRefreshToken=false（防多标签页并发刷新清空会话），
+ * 而发布只从 localStorage 同步读静态 token、从不刷新。Supabase access_token 约 1 小时过期，
+ * 写文章超过 1 小时后发布必失败（表现为"跟服务端断开"）。这里主动刷新，不开启 autoRefreshToken。
+ *
+ * 刷新走同源 /api/sb-proxy 转发 Supabase /auth/v1/token（绕 GFW，已实测可达），
+ * 成功后把新 session 写回 storage（保持 LoginDialog 的顶层结构），下次读取即为新 token。
+ * @returns {Promise<string>} 可用 access_token；失败抛错（提示重新登录）
+ */
+async function getValidAccessToken() {
+  const session = readSession()
+  if (session?.access_token) {
+    const nowSec = Math.floor(Date.now() / 1000)
+    const exp = Number(session.expires_at || 0)
+    // 还有 60 秒以上有效则直接用，避免每次发布都刷新
+    if (exp && exp - nowSec > 60) return session.access_token
+    // 已过期/即将过期：尝试用 refresh_token 换新
+    if (session.refresh_token) {
+      try {
+        const refreshed = await refreshAccessToken(session.refresh_token)
+        if (refreshed?.access_token) {
+          // 写回 storage：保留原 user，更新 token/expires（与 LoginDialog 结构一致）
+          const next = {
+            ...session,
+            current: undefined, // 去掉可能的旧 v1 嵌套结构，统一顶层（readSession 优先读 current）
+            access_token: refreshed.access_token,
+            refresh_token: refreshed.refresh_token || session.refresh_token,
+            token_type: refreshed.token_type || session.token_type || 'bearer',
+            expires_in: refreshed.expires_in || 3600,
+            expires_at: refreshed.expires_at || (nowSec + (refreshed.expires_in || 3600)),
+          }
+          delete next.current
+          supabase.auth.storage.setItem(supabase.auth.storageKey, JSON.stringify(next))
+          return next.access_token
+        }
+      } catch (e) {
+        // 刷新失败（refresh_token 也过期/被轮换）→ 落到下方统一提示
+        console.warn('[articles] token refresh failed:', e && e.message)
+      }
+    }
+  }
+  throw new Error('登录已过期，请退出后重新登录再发布（文章正文已保留）')
+}
+
+/** 用 refresh_token 经同源代理换取新 access_token */
+async function refreshAccessToken(refreshToken) {
+  const anonKey = getSupabaseAnonKey()
+  const fnUrl = rewriteSupabaseUrl('https://tqhtegazxykkqfcpejky.supabase.co/auth/v1/token?grant_type=refresh_token')
+  const res = await withTimeout(
+    fetch(fnUrl, {
+      method: 'POST',
+      headers: {
+        'apikey': anonKey,
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+    }),
+    '刷新登录状态'
+  )
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok || !body?.access_token) {
+    throw new Error(body?.msg || body?.error_description || body?.error || 'refresh HTTP ' + res.status)
+  }
+  return body
 }
 
 /** 调用 publish-article Edge Function（带超时保护 + gzip 压缩） */
 async function callPublishFn(payload) {
-  // 关键修复：从 localStorage 同步读取 token（零网络）
-  // 上次用 supabase.auth.session 是 undefined（v2 无此属性），
-  // 导致每次都降级到 getSession() 网络请求→国内→新加坡超时→卡死"发布中..."
-  let accessToken = getAccessToken()
-  if (!accessToken) {
-    // 内存无 token 时才降级走网络（带超时保护）
-    const { data: { session: netSession } } = await withTimeout(
-      supabase.auth.getSession(),
-      '获取登录状态'
-    )
-    if (!netSession?.access_token) throw new Error('未登录，请刷新页面重新登录')
-    accessToken = netSession.access_token
-  }
+  // 取有效 token：本地未过期直接用；临近/已过期则用 refresh_token 换新（防写久了发布失败）
+  // 内部失败会抛"登录已过期，请重新登录"，不再静默降级到会超时的 getSession() 网络请求。
+  const accessToken = await getValidAccessToken()
   const { body, encoding } = await compressBody(payload)
   // Edge Function 内部做 4-5 次 DB 操作，给 120 秒总超时（压缩后应远快于此）
   const controller = new AbortController()
