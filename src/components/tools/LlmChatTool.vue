@@ -53,9 +53,9 @@
 
     <!-- 对话历史 -->
     <div v-if="history.length" class="llm-history">
-      <div v-for="(turn, ti) in history" :key="ti" class="llm-turn">
+      <div v-for="turn in reversedHistory" :key="turn.num" class="llm-turn">
         <div class="llm-qbubble">
-          <span class="llm-turn-idx">问 {{ ti + 1 }}</span>
+          <span class="llm-turn-idx">问 {{ turn.num }}</span>
           <span class="llm-qtext">{{ turn.q }}</span>
         </div>
         <div class="llm-answers">
@@ -84,7 +84,7 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import { toast } from '../../composables/useToast.js'
 
 // 白名单需与 functions/api/openrouter-chat.js 中 ALLOWED_MODELS 保持一致。
@@ -108,6 +108,9 @@ const selected = ref([models[0].id, models[1].id])
 const question = ref('')
 const busy = ref(false)
 const history = ref([])
+// 最新一轮显示在最上面：只倒序渲染，底层数组顺序不变（回答回写依赖 turnIdx 索引）。
+// num 为提问时的真实序号，倒序后仍能正确显示「问 N」。
+const reversedHistory = computed(() => [...history.value].reverse())
 const turns = ref([]) // 发送给 API 的多轮上下文 [{role,content}]
 
 function labelOf(id) {
@@ -168,7 +171,7 @@ async function send() {
   const contextMessages = [...turns.value]
   // 先插入用户问题与每个模型的 loading 占位
   const answers = ids.map((id) => ({ id, label: labelOf(id), status: 'loading', content: '', empty: false, usage: null }))
-  history.value.push({ q, answers })
+  history.value.push({ num: history.value.length + 1, q, answers })
   const turnIdx = history.value.length - 1
   question.value = ''
 
