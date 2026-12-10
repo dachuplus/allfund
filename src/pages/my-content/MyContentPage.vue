@@ -179,9 +179,22 @@
       <AsciiTable v-if="xinaoTab === 'ascii'" />
     </div>
 
-    <!-- 工具二级 Tab：个人工具（原进位制转换已迁移至「奥数 · 进位制」） -->
+    <!-- 工具二级 Tab：个人工具 / 大模型（原进位制转换已迁移至「奥数 · 进位制」） -->
     <div v-else-if="category === 'tool'" class="cp-tool">
-      <div class="cp-subblock">
+      <div class="cp-subtabs">
+        <div
+          v-for="t in visibleToolTabs"
+          :key="t.key"
+          class="cp-subtab"
+          :class="{ active: toolTab === t.key }"
+          @click="toolTab = t.key"
+        >{{ t.label }}</div>
+      </div>
+      <div v-if="toolTab === 'llm'" class="cp-subblock">
+        <h3 class="cp-subblock-title">大模型问答</h3>
+        <LlmChatTool />
+      </div>
+      <div v-else class="cp-subblock">
         <h3 class="cp-subblock-title">个人工具</h3>
         <MediaTools />
       </div>
@@ -255,6 +268,7 @@ import PrimePanel from '../../components/math/PrimePanel.vue'
 import MultiplicationPanel from '../../components/math/MultiplicationPanel.vue'
 import SquareTable from '../../components/math/SquareTable.vue'
 import MediaTools from '../../components/MediaTools.vue'
+import LlmChatTool from '../../components/tools/LlmChatTool.vue'
 import BaseConverterTool from '../../components/tools/BaseConverterTool.vue'
 import BaseCalculatorTool from '../../components/tools/BaseCalculatorTool.vue'
 import RankBoard from '../../components/rank/RankBoard.vue'
@@ -373,6 +387,15 @@ const xinaoTabs = [
 const visibleXinaoTabs = computed(() => (isAdminEmail.value || isOwner.value) ? xinaoTabs : xinaoTabs.filter(t => featureEnabled(t.feature)))
 const xinaoTab = ref('ascii')
 
+// 工具下辖 Tab：个人工具 / 大模型问答（OpenRouter 免费模型，多选并排）
+const toolTabs = [
+  { key: 'personal', label: '个人工具', feature: 'content-tool' },
+  { key: 'llm', label: '大模型', feature: 'tool-llm' },
+]
+// 按功能开关（含父级 content-tool / content）过滤可见的工具三级 tab；管理员始终可见
+const visibleToolTabs = computed(() => (isAdminEmail.value || isOwner.value) ? toolTabs : toolTabs.filter(t => featureEnabled(t.feature)))
+const toolTab = ref('personal')
+
 // 语文下辖 Tab：古诗文333篇（小学/初中/高中 必背）/ 古诗文大赛（四年级·含答案 170 题）
 const yuwenTabs = [
   { key: 'gw333', label: '古诗文333篇', feature: 'content-yuwen' },
@@ -404,6 +427,9 @@ watch(visibleXinaoTabs, (list) => {
 })
 watch(visibleYuwenTabs, (list) => {
   if (list.length && !list.some(t => t.key === yuwenTab.value)) yuwenTab.value = list[0].key
+})
+watch(visibleToolTabs, (list) => {
+  if (list.length && !list.some(t => t.key === toolTab.value)) toolTab.value = list[0].key
 })
 
 // 各机构课程框架说明（依据公开资料整理，仅作背景介绍，不含评级/推荐）

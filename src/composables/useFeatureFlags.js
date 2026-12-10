@@ -80,6 +80,8 @@ const DEFAULT_FLAGS = {
   'food-musteat': true,
   // 娱乐 · 信奥 · 三级
   'xinao-ascii': true,
+  // 娱乐 · 工具 · 三级
+  'tool-llm': true,
 }
 
 /**
@@ -141,6 +143,8 @@ export const SUB_FEATURE_PARENTS = {
   'food-musteat': 'content-food',
   // 娱乐 · 信奥 · 三级
   'xinao-ascii': 'content-xinao',
+  // 娱乐 · 工具 · 三级
+  'tool-llm': 'content-tool',
 }
 
 // 可在面板中切换的功能清单（按网站结构分组：一级 → 二级 → 三级）。
@@ -241,6 +245,12 @@ export const FEATURE_GROUPS = [
     title: '娱乐 · 信奥 · 三级 Tab',
     items: [
       { key: 'xinao-ascii', label: 'ASCII码表', desc: '信奥下的 ASCII 码表查询工具' },
+    ],
+  },
+  {
+    title: '娱乐 · 工具 · 三级 Tab',
+    items: [
+      { key: 'tool-llm', label: '大模型', desc: '工具下的大模型问答（OpenRouter 免费模型，可多选并排对比；密钥仅在服务端）' },
     ],
   },
   {
