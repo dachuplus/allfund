@@ -16,6 +16,7 @@
  *          全链路无中国大陆境内接入点，不触发 ICP 备案。
  */
 import { OPENROUTER_API_KEY as FILE_KEY } from './_openrouter_key.js'
+import { logUsage } from './_llm_log.js'
 
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions'
 // EdgeOne Pages 函数平台上限约 15-17s，必须在被强杀前返回干净 JSON。
@@ -148,6 +149,7 @@ export async function onRequest(context) {
   const message = choice?.message || {}
   // 多数免费模型强制 reasoning：content 为 null 表示 token 预算被思考耗尽，提示重试
   const content = typeof message.content === 'string' ? message.content : ''
+  await logUsage('openrouter', data?.model || model)
   return jsonBody({
     content,
     model: data?.model || model,

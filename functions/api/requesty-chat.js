@@ -17,6 +17,7 @@
  *          全链路无中国大陆境内接入点，不触发 ICP 备案。
  */
 import { REQUESTY_API_KEY as FILE_KEY } from './_requesty_key.js'
+import { logUsage } from './_llm_log.js'
 
 const REQUESTY_URL = 'https://router.requesty.ai/v1/chat/completions'
 // EdgeOne Pages 函数平台上限约 15-17s；单次请求留 13s，重试一次仍可能超过平台上限，
@@ -160,6 +161,7 @@ export async function onRequest(context) {
   const message = choice?.message || {}
   const content = typeof message.content === 'string' ? message.content : ''
   const usage = data?.usage
+  await logUsage('requesty', data?.model || model)
   return jsonBody({
     content,
     model: data?.model || model,

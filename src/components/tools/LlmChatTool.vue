@@ -6,15 +6,19 @@
       勾选 N 个模型发出一次提问即消耗 N 次额度，请按需勾选。
     </p>
 
-    <!-- 平台切换 -->
-    <div class="cp-subtabs llm-platforms">
+    <!-- 平台切换：两个独立 tab，各自 key/模型/对话 -->
+    <div class="llm-platforms">
       <div
         v-for="p in platforms"
         :key="p.key"
-        class="cp-subtab"
+        class="llm-platform-tab"
         :class="{ active: platform === p.key }"
         @click="switchPlatform(p.key)"
-      >{{ p.label }}<span class="llm-plat-quota">{{ p.quota }}</span></div>
+      >
+        <span class="llm-plat-name">{{ p.label }}</span>
+        <span class="llm-plat-quota">{{ p.quota }}</span>
+        <span class="llm-plat-used" v-if="usage[p.key] !== null">今日 {{ usage[p.key] }} 次</span>
+      </div>
     </div>
 
     <!-- 模型勾选区 -->
@@ -152,18 +156,43 @@ const platform = ref('openrouter')
 const models = computed(() => PLATFORM_CONFIG[platform.value].models)
 const stableIds = computed(() => PLATFORM_CONFIG[platform.value].stable)
 
-const selected = ref([PLATFORM_CONFIG.openrouter.stable[0], PLATFORM_CONFIG.openrouter.stable[2]])
-const selectedSets = {
-  openrouter: [...selected.value],
-  requesty: [...PLATFORM_CONFIG.requesty.stable],
+// 每个平台一套完整独立状态（勾选 / 对话 / 上下文 / 输入），切 tab 时整体恢复，不清空。
+const platformState = {
+  openrouter: {
+    selected: [PLATFORM_CONFIG.openrouter.stable[0], PLATFORM_CONFIG.openrouter.stable[2]],
+    history: [],
+    turns: [],
+    question: '',
+  },
+  requesty: {
+    selected: [...PLATFORM_CONFIG.requesty.stable],
+    history: [],
+    turns: [],
+    question: '',
+  },
 }
-const question = ref('')
 const busy = ref(false)
-const history = ref([])
+const usage = ref({ openrouter: null, requesty: null })
+
+// 当前平台的响应式状态：用 computed 的 get/set 代理到 platformState，模板仍写 selected/history/question
+const selected = computed({
+  get: () => platformState[platform.value].selected,
+  set: (v) => { platformState[platform.value].selected = v },
+})
+const history = computed({
+  get: () => platformState[platform.value].history,
+  set: (v) => { platformState[platform.value].history = v },
+})
+const question = computed({
+  get: () => platformState[platform.value].question,
+  set: (v) => { platformState[platform.value].question = v },
+})
+const turns = computed({
+  get: () => platformState[platform.value].turns,
+  set: (v) => { platformState[platform.value].turns = v },
+})
 // 最新一轮显示在最上面：只倒序渲染，底层数组顺序不变（回答回写依赖 turnIdx 索引）。
-// num 为提问时的真实序号，倒序后仍能正确显示「问 N」。
 const reversedHistory = computed(() => [...history.value].reverse())
-const turns = ref([]) // 发送给 API 的多轮上下文 [{role,content}]
 
 function labelOf(id) {
   const m = models.value.find((x) => x.id === id)
@@ -177,16 +206,22 @@ function selectStable() {
   selected.value = [...stableIds.value]
 }
 
-// 切换平台：保存当前平台勾选、恢复目标平台勾选，并清空对话（跨平台上下文不通用）
+// 切换平台：只切当前平台的引用，各自对话/勾选原样保留
 function switchPlatform(key) {
   if (busy.value || key === platform.value) return
-  selectedSets[platform.value] = [...selected.value]
   platform.value = key
-  selected.value = [...(selectedSets[key] || [])]
-  history.value = []
-  turns.value = []
-  question.value = ''
 }
+
+// 拉取今日用量统计（失败静默，不影响问答）
+async function loadUsage() {
+  try {
+    const res = await fetch('/api/llm-usage', { cache: 'no-store' })
+    if (!res.ok) return
+    const data = await res.json()
+    if (data?.today) usage.value = { openrouter: data.today.openrouter ?? null, requesty: data.today.requesty ?? null }
+  } catch (e) { /* ignore */ }
+}
+loadUsage()
 
 async function askModel(id, q, contextMessages) {
   const messages = [...contextMessages, { role: 'user', content: q }]
@@ -246,6 +281,7 @@ async function send() {
   // 控制上下文长度，避免 token 超限
   if (turns.value.length > 12) turns.value = turns.value.slice(-12)
   busy.value = false
+  loadUsage() // 刷新今日用量
 }
 
 function clearAll() {
@@ -260,8 +296,17 @@ function clearAll() {
 .llm-chat { padding: 4px 0; }
 .llm-note { font-size: 13px; color: #505a5f; line-height: 1.6; margin: 0 0 16px; }
 .llm-note strong { color: #0b0c0c; }
-.llm-platforms { margin-bottom: 14px; }
-.llm-plat-quota { font-size: 11px; font-weight: 400; opacity: .75; margin-left: 6px; }
+.llm-platforms { display: flex; gap: 0; border: 1px solid #b1b4b6; margin-bottom: 16px; }
+.llm-platform-tab {
+  flex: 1 1 0; min-width: 0; padding: 12px 14px; cursor: pointer; user-select: none;
+  border-right: 1px solid #b1b4b6; display: flex; flex-direction: column; gap: 2px; background: #fff;
+}
+.llm-platform-tab:last-child { border-right: none; }
+.llm-platform-tab:hover { background: #f8f8f8; }
+.llm-platform-tab.active { background: #1d70b8; color: #fff; box-shadow: inset 0 -4px 0 #003078; }
+.llm-plat-name { font-size: 16px; font-weight: 700; }
+.llm-plat-quota { font-size: 12px; opacity: .85; }
+.llm-plat-used { font-size: 12px; opacity: .85; }
 .llm-models { border: 1px solid #b1b4b6; padding: 12px 14px 8px; margin: 0 0 16px; }
 .llm-legend { font-size: 15px; font-weight: 600; color: #0b0c0c; padding: 0 6px; }
 .llm-model-ops { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
