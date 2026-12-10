@@ -2,9 +2,20 @@
   <div class="llm-chat">
     <p class="llm-note">
       勾选下方模型后输入问题，各模型会<strong>并排独立回答</strong>，便于对比。
-      全部为 OpenRouter 免费模型，由第三方提供，回答仅供参考、不保证准确；请勿输入敏感信息。
-      注意：免费额度为账号全局 <strong>50 次请求/天</strong>，勾选 N 个模型发出一次提问即消耗 N 次，请按需勾选。
+      全部为第三方免费模型，回答仅供参考、不保证准确；请勿输入敏感信息。
+      勾选 N 个模型发出一次提问即消耗 N 次额度，请按需勾选。
     </p>
+
+    <!-- 平台切换 -->
+    <div class="cp-subtabs llm-platforms">
+      <div
+        v-for="p in platforms"
+        :key="p.key"
+        class="cp-subtab"
+        :class="{ active: platform === p.key }"
+        @click="switchPlatform(p.key)"
+      >{{ p.label }}<span class="llm-plat-quota">{{ p.quota }}</span></div>
+    </div>
 
     <!-- 模型勾选区 -->
     <fieldset class="llm-models">
@@ -73,7 +84,7 @@
               <span v-else-if="a.empty" class="llm-error">模型只输出了思考过程，未给出正文，请重试或换个模型。</span>
               <span v-else class="llm-text">{{ a.content }}</span>
             </div>
-            <div v-if="a.usage" class="llm-usage">tokens：{{ a.usage.total_tokens }}</div>
+            <div v-if="a.usage" class="llm-usage">tokens：{{ a.usage.total_tokens }}<span v-if="a.usage.cost !== undefined && a.usage.cost !== null"> · 费用 ${{ Number(a.usage.cost).toFixed(5) }}</span></div>
           </div>
         </div>
       </div>
@@ -87,24 +98,65 @@
 import { ref, computed } from 'vue'
 import { toast } from '../../composables/useToast.js'
 
-// 白名单需与 functions/api/openrouter-chat.js 中 ALLOWED_MODELS 保持一致。
-// 覆盖 OpenRouter 当前全部免费模型（2026-12-10 实测）；status 为实测状态提示，仅作参考。
-const models = [
-  { id: 'nvidia/nemotron-3-ultra-550b-a55b:free', label: 'NVIDIA Nemotron 3 Ultra', desc: '推理型，实测可用' },
-  { id: 'nvidia/nemotron-3.5-super-vl:free', label: 'NVIDIA Nemotron 3.5 Super VL', desc: '多模态，实测可用' },
-  { id: 'nvidia/nemotron-3.5-lightning:free', label: 'NVIDIA Nemotron 3.5 Lightning', desc: '快速推理，实测可用' },
-  { id: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', label: 'NVIDIA Nemotron 3 Nano Omni', desc: '多模态推理，实测可用' },
-  { id: 'recursive/flint-v1.1:free', label: 'Recursive Flint 1.1', desc: '轻量响应快，实测可用' },
-  { id: '~recursive/flint-latest:free', label: 'Recursive Flint Latest', desc: 'Flint 最新版别名，实测可用' },
-  { id: 'liquid/lfm-3-1.7b:free', label: 'Liquid AI LFM 3 1.7B', desc: '小模型，实测可用' },
-  { id: 'openrouter/free', label: 'OpenRouter 自动选择（免费）', desc: '自动路由到可用免费模型，实测可用' },
-  { id: 'google/gemma-4-31b-it:free', label: 'Google Gemma 4 31B', desc: '实测常遇上游限流(429)，失败请重试' },
-  { id: 'google/gemma-4-26b-a4b-it:free', label: 'Google Gemma 4 26B A4B', desc: '实测常遇上游限流(429)，失败请重试' },
-  { id: 'meta/muse-ember-1.1:free', label: 'Meta Muse Ember 1.1', desc: '实测地区不可用(403)，可能失败' },
-  { id: 'scaledown/toolcall:free', label: 'ScaleDown Toolcall', desc: '工具调用专用，普通问答可能无正文' },
+// 两个聚合平台。模型白名单需分别与后端代理保持一致：
+//  - functions/api/openrouter-chat.js → ALLOWED_MODELS
+//  - functions/api/requesty-chat.js   → ALLOWED_MODELS
+// 均为 2026-12-10 逐个实测；desc 为实测状态提示，仅作参考。
+const PLATFORM_CONFIG = {
+  openrouter: {
+    api: '/api/openrouter-chat',
+    models: [
+      { id: 'nvidia/nemotron-3-ultra-550b-a55b:free', label: 'NVIDIA Nemotron 3 Ultra', desc: '推理型，实测可用' },
+      { id: 'nvidia/nemotron-3.5-super-vl:free', label: 'NVIDIA Nemotron 3.5 Super VL', desc: '多模态，实测可用' },
+      { id: 'nvidia/nemotron-3.5-lightning:free', label: 'NVIDIA Nemotron 3.5 Lightning', desc: '快速推理，实测可用' },
+      { id: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', label: 'NVIDIA Nemotron 3 Nano Omni', desc: '多模态推理，实测可用' },
+      { id: 'recursive/flint-v1.1:free', label: 'Recursive Flint 1.1', desc: '轻量响应快，实测可用' },
+      { id: '~recursive/flint-latest:free', label: 'Recursive Flint Latest', desc: 'Flint 最新版别名，实测可用' },
+      { id: 'liquid/lfm-3-1.7b:free', label: 'Liquid AI LFM 3 1.7B', desc: '小模型，实测可用' },
+      { id: 'openrouter/free', label: 'OpenRouter 自动选择（免费）', desc: '自动路由到可用免费模型，实测可用' },
+      { id: 'google/gemma-4-31b-it:free', label: 'Google Gemma 4 31B', desc: '实测常遇上游限流(429)，失败请重试' },
+      { id: 'google/gemma-4-26b-a4b-it:free', label: 'Google Gemma 4 26B A4B', desc: '实测常遇上游限流(429)，失败请重试' },
+      { id: 'meta/muse-ember-1.1:free', label: 'Meta Muse Ember 1.1', desc: '实测地区不可用(403)，可能失败' },
+      { id: 'scaledown/toolcall:free', label: 'ScaleDown Toolcall', desc: '工具调用专用，普通问答可能无正文' },
+    ],
+    stable: [
+      'nvidia/nemotron-3-ultra-550b-a55b:free',
+      'nvidia/nemotron-3.5-super-vl:free',
+      'nvidia/nemotron-3.5-lightning:free',
+      'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+      'recursive/flint-v1.1:free',
+      '~recursive/flint-latest:free',
+      'liquid/lfm-3-1.7b:free',
+      'openrouter/free',
+    ],
+  },
+  requesty: {
+    api: '/api/requesty-chat',
+    models: [
+      { id: 'nvidia/nemotron-3-ultra-550b-a55b', label: 'NVIDIA Nemotron 3 Ultra', desc: '推理型，实测可用' },
+      { id: 'nvidia/nemotron-3.5-lightning-30b-a3b', label: 'NVIDIA Nemotron 3.5 Lightning', desc: '快速推理，实测可用' },
+      { id: 'google/gemma-4-31b-it', label: 'Google Gemma 4 31B', desc: '实测可用' },
+    ],
+    stable: [
+      'nvidia/nemotron-3-ultra-550b-a55b',
+      'nvidia/nemotron-3.5-lightning-30b-a3b',
+      'google/gemma-4-31b-it',
+    ],
+  },
+}
+const platforms = [
+  { key: 'openrouter', label: 'OpenRouter', quota: '50 次/天' },
+  { key: 'requesty', label: 'Requesty', quota: '200 次/天' },
 ]
+const platform = ref('openrouter')
+const models = computed(() => PLATFORM_CONFIG[platform.value].models)
+const stableIds = computed(() => PLATFORM_CONFIG[platform.value].stable)
 
-const selected = ref([models[0].id, models[1].id])
+const selected = ref([PLATFORM_CONFIG.openrouter.stable[0], PLATFORM_CONFIG.openrouter.stable[2]])
+const selectedSets = {
+  openrouter: [...selected.value],
+  requesty: [...PLATFORM_CONFIG.requesty.stable],
+}
 const question = ref('')
 const busy = ref(false)
 const history = ref([])
@@ -114,32 +166,33 @@ const reversedHistory = computed(() => [...history.value].reverse())
 const turns = ref([]) // 发送给 API 的多轮上下文 [{role,content}]
 
 function labelOf(id) {
-  const m = models.find((x) => x.id === id)
+  const m = models.value.find((x) => x.id === id)
   return m ? m.label : id
 }
 
-// 实测稳定可用的模型（含自动路由），供「只选实测可用」快捷按钮使用
-const STABLE_IDS = [
-  'nvidia/nemotron-3-ultra-550b-a55b:free',
-  'nvidia/nemotron-3.5-super-vl:free',
-  'nvidia/nemotron-3.5-lightning:free',
-  'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
-  'recursive/flint-v1.1:free',
-  '~recursive/flint-latest:free',
-  'liquid/lfm-3-1.7b:free',
-  'openrouter/free',
-]
 function selectAll() {
-  selected.value = models.map((m) => m.id)
+  selected.value = models.value.map((m) => m.id)
 }
 function selectStable() {
-  selected.value = [...STABLE_IDS]
+  selected.value = [...stableIds.value]
+}
+
+// 切换平台：保存当前平台勾选、恢复目标平台勾选，并清空对话（跨平台上下文不通用）
+function switchPlatform(key) {
+  if (busy.value || key === platform.value) return
+  selectedSets[platform.value] = [...selected.value]
+  platform.value = key
+  selected.value = [...(selectedSets[key] || [])]
+  history.value = []
+  turns.value = []
+  question.value = ''
 }
 
 async function askModel(id, q, contextMessages) {
   const messages = [...contextMessages, { role: 'user', content: q }]
+  const api = PLATFORM_CONFIG[platform.value].api
   try {
-    const res = await fetch('/api/openrouter-chat', {
+    const res = await fetch(api, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ model: id, messages }),
@@ -207,6 +260,8 @@ function clearAll() {
 .llm-chat { padding: 4px 0; }
 .llm-note { font-size: 13px; color: #505a5f; line-height: 1.6; margin: 0 0 16px; }
 .llm-note strong { color: #0b0c0c; }
+.llm-platforms { margin-bottom: 14px; }
+.llm-plat-quota { font-size: 11px; font-weight: 400; opacity: .75; margin-left: 6px; }
 .llm-models { border: 1px solid #b1b4b6; padding: 12px 14px 8px; margin: 0 0 16px; }
 .llm-legend { font-size: 15px; font-weight: 600; color: #0b0c0c; padding: 0 6px; }
 .llm-model-ops { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
