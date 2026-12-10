@@ -90,18 +90,18 @@ import { toast } from '../../composables/useToast.js'
 // 白名单需与 functions/api/openrouter-chat.js 中 ALLOWED_MODELS 保持一致。
 // 覆盖 OpenRouter 当前全部免费模型（2026-12-10 实测）；status 为实测状态提示，仅作参考。
 const models = [
-  { id: 'nvidia/nemotron-3-ultra-550b-a55b:free', label: 'Nemotron 3 Ultra', desc: 'NVIDIA · 推理型，实测可用' },
-  { id: 'nvidia/nemotron-3.5-super-vl:free', label: 'Nemotron 3.5 Super VL', desc: 'NVIDIA · 多模态，实测可用' },
-  { id: 'nvidia/nemotron-3.5-lightning:free', label: 'Nemotron 3.5 Lightning', desc: 'NVIDIA · 快速推理，实测可用' },
-  { id: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', label: 'Nemotron 3 Nano Omni', desc: 'NVIDIA · 多模态推理，实测可用' },
-  { id: 'recursive/flint-v1.1:free', label: 'Flint 1.1', desc: 'Recursive · 轻量响应快，实测可用' },
-  { id: '~recursive/flint-latest:free', label: 'Flint Latest', desc: 'Recursive · Flint 最新版别名，实测可用' },
-  { id: 'liquid/lfm-3-1.7b:free', label: 'LFM 3 1.7B', desc: 'Liquid AI · 小模型，实测可用' },
-  { id: 'openrouter/free', label: '自动选择（免费）', desc: 'OpenRouter · 自动路由到可用免费模型，实测可用' },
-  { id: 'google/gemma-4-31b-it:free', label: 'Gemma 4 31B', desc: 'Google · 实测常遇上游限流(429)，失败请重试' },
-  { id: 'google/gemma-4-26b-a4b-it:free', label: 'Gemma 4 26B A4B', desc: 'Google · 实测常遇上游限流(429)，失败请重试' },
-  { id: 'meta/muse-ember-1.1:free', label: 'Muse Ember 1.1', desc: 'Meta · 实测地区不可用(403)，可能失败' },
-  { id: 'scaledown/toolcall:free', label: 'Toolcall', desc: 'ScaleDown · 工具调用专用，普通问答可能无正文' },
+  { id: 'nvidia/nemotron-3-ultra-550b-a55b:free', label: 'NVIDIA Nemotron 3 Ultra', desc: '推理型，实测可用' },
+  { id: 'nvidia/nemotron-3.5-super-vl:free', label: 'NVIDIA Nemotron 3.5 Super VL', desc: '多模态，实测可用' },
+  { id: 'nvidia/nemotron-3.5-lightning:free', label: 'NVIDIA Nemotron 3.5 Lightning', desc: '快速推理，实测可用' },
+  { id: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', label: 'NVIDIA Nemotron 3 Nano Omni', desc: '多模态推理，实测可用' },
+  { id: 'recursive/flint-v1.1:free', label: 'Recursive Flint 1.1', desc: '轻量响应快，实测可用' },
+  { id: '~recursive/flint-latest:free', label: 'Recursive Flint Latest', desc: 'Flint 最新版别名，实测可用' },
+  { id: 'liquid/lfm-3-1.7b:free', label: 'Liquid AI LFM 3 1.7B', desc: '小模型，实测可用' },
+  { id: 'openrouter/free', label: 'OpenRouter 自动选择（免费）', desc: '自动路由到可用免费模型，实测可用' },
+  { id: 'google/gemma-4-31b-it:free', label: 'Google Gemma 4 31B', desc: '实测常遇上游限流(429)，失败请重试' },
+  { id: 'google/gemma-4-26b-a4b-it:free', label: 'Google Gemma 4 26B A4B', desc: '实测常遇上游限流(429)，失败请重试' },
+  { id: 'meta/muse-ember-1.1:free', label: 'Meta Muse Ember 1.1', desc: '实测地区不可用(403)，可能失败' },
+  { id: 'scaledown/toolcall:free', label: 'ScaleDown Toolcall', desc: '工具调用专用，普通问答可能无正文' },
 ]
 
 const selected = ref([models[0].id, models[1].id])
