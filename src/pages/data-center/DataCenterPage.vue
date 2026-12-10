@@ -240,6 +240,12 @@
               <td><span class="version-current">当前线上</span></td>
             </tr>
             <tr>
+              <td>v4.0.97</td>
+              <td>2026-12-10</td>
+              <td><code>4fdb8347</code></td>
+              <td><span class="version-history">历史版本（工具下新增大模型 tab：OpenRouter 免费模型多选并排问答）</span></td>
+            </tr>
+            <tr>
               <td>v4.0.96</td>
               <td>2026-12-10</td>
               <td><code>bde2c189</code></td>

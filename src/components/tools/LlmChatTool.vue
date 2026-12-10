@@ -3,11 +3,18 @@
     <p class="llm-note">
       勾选下方模型后输入问题，各模型会<strong>并排独立回答</strong>，便于对比。
       全部为 OpenRouter 免费模型，由第三方提供，回答仅供参考、不保证准确；请勿输入敏感信息。
+      注意：免费额度为账号全局 <strong>50 次请求/天</strong>，勾选 N 个模型发出一次提问即消耗 N 次，请按需勾选。
     </p>
 
     <!-- 模型勾选区 -->
     <fieldset class="llm-models">
       <legend class="llm-legend">选择模型（可多选，至少 1 个）</legend>
+      <div class="llm-model-ops">
+        <button type="button" class="llm-op" @click="selectAll">全选全部模型</button>
+        <button type="button" class="llm-op" @click="selectStable">只选实测可用</button>
+        <button type="button" class="llm-op" @click="selected = []">清空选择</button>
+        <span class="llm-selected-count">已选 {{ selected.length }} / {{ models.length }}</span>
+      </div>
       <label v-for="m in models" :key="m.id" class="llm-model">
         <input
           type="checkbox"
@@ -80,13 +87,21 @@
 import { ref } from 'vue'
 import { toast } from '../../composables/useToast.js'
 
-// 白名单需与 functions/api/openrouter-chat.js 中 ALLOWED_MODELS 保持一致
+// 白名单需与 functions/api/openrouter-chat.js 中 ALLOWED_MODELS 保持一致。
+// 覆盖 OpenRouter 当前全部免费模型（2026-12-10 实测）；status 为实测状态提示，仅作参考。
 const models = [
-  { id: 'nvidia/nemotron-3-ultra-550b-a55b:free', label: 'Nemotron 3 Ultra', desc: 'NVIDIA · 推理型，回答较完整' },
-  { id: 'recursive/flint-v1.1:free', label: 'Flint 1.1', desc: 'Recursive · 轻量，响应快' },
-  { id: 'nvidia/nemotron-3.5-lightning:free', label: 'Nemotron 3.5 Lightning', desc: 'NVIDIA · 快速推理' },
-  { id: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', label: 'Nemotron 3 Nano Omni', desc: 'NVIDIA · 多模态推理' },
-  { id: 'liquid/lfm-3-1.7b:free', label: 'LFM 3 1.7B', desc: 'Liquid AI · 小模型，先思考后回答' },
+  { id: 'nvidia/nemotron-3-ultra-550b-a55b:free', label: 'Nemotron 3 Ultra', desc: 'NVIDIA · 推理型，实测可用' },
+  { id: 'nvidia/nemotron-3.5-super-vl:free', label: 'Nemotron 3.5 Super VL', desc: 'NVIDIA · 多模态，实测可用' },
+  { id: 'nvidia/nemotron-3.5-lightning:free', label: 'Nemotron 3.5 Lightning', desc: 'NVIDIA · 快速推理，实测可用' },
+  { id: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', label: 'Nemotron 3 Nano Omni', desc: 'NVIDIA · 多模态推理，实测可用' },
+  { id: 'recursive/flint-v1.1:free', label: 'Flint 1.1', desc: 'Recursive · 轻量响应快，实测可用' },
+  { id: '~recursive/flint-latest:free', label: 'Flint Latest', desc: 'Recursive · Flint 最新版别名，实测可用' },
+  { id: 'liquid/lfm-3-1.7b:free', label: 'LFM 3 1.7B', desc: 'Liquid AI · 小模型，实测可用' },
+  { id: 'openrouter/free', label: '自动选择（免费）', desc: 'OpenRouter · 自动路由到可用免费模型，实测可用' },
+  { id: 'google/gemma-4-31b-it:free', label: 'Gemma 4 31B', desc: 'Google · 实测常遇上游限流(429)，失败请重试' },
+  { id: 'google/gemma-4-26b-a4b-it:free', label: 'Gemma 4 26B A4B', desc: 'Google · 实测常遇上游限流(429)，失败请重试' },
+  { id: 'meta/muse-ember-1.1:free', label: 'Muse Ember 1.1', desc: 'Meta · 实测地区不可用(403)，可能失败' },
+  { id: 'scaledown/toolcall:free', label: 'Toolcall', desc: 'ScaleDown · 工具调用专用，普通问答可能无正文' },
 ]
 
 const selected = ref([models[0].id, models[1].id])
@@ -98,6 +113,24 @@ const turns = ref([]) // 发送给 API 的多轮上下文 [{role,content}]
 function labelOf(id) {
   const m = models.find((x) => x.id === id)
   return m ? m.label : id
+}
+
+// 实测稳定可用的模型（含自动路由），供「只选实测可用」快捷按钮使用
+const STABLE_IDS = [
+  'nvidia/nemotron-3-ultra-550b-a55b:free',
+  'nvidia/nemotron-3.5-super-vl:free',
+  'nvidia/nemotron-3.5-lightning:free',
+  'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+  'recursive/flint-v1.1:free',
+  '~recursive/flint-latest:free',
+  'liquid/lfm-3-1.7b:free',
+  'openrouter/free',
+]
+function selectAll() {
+  selected.value = models.map((m) => m.id)
+}
+function selectStable() {
+  selected.value = [...STABLE_IDS]
 }
 
 async function askModel(id, q, contextMessages) {
@@ -173,6 +206,10 @@ function clearAll() {
 .llm-note strong { color: #0b0c0c; }
 .llm-models { border: 1px solid #b1b4b6; padding: 12px 14px 8px; margin: 0 0 16px; }
 .llm-legend { font-size: 15px; font-weight: 600; color: #0b0c0c; padding: 0 6px; }
+.llm-model-ops { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.llm-op { padding: 6px 10px; font-size: 13px; color: #1d70b8; background: #fff; border: 1px solid #1d70b8; cursor: pointer; }
+.llm-op:hover { background: #eef6fc; }
+.llm-selected-count { font-size: 13px; color: #505a5f; margin-left: auto; }
 .llm-model { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 7px 0; border-bottom: 1px solid #f0f0f0; cursor: pointer; }
 .llm-model:last-child { border-bottom: none; }
 .llm-checkbox { width: 18px; height: 18px; accent-color: #1d70b8; margin: 0; cursor: pointer; }

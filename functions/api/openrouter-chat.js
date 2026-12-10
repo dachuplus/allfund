@@ -24,13 +24,21 @@ const MAX_MESSAGES = 24
 const MAX_TOTAL_CHARS = 12000
 const MAX_MAX_TOKENS = 2000
 
-// 实测可用的免费模型白名单（2026-12-10 逐个 curl 验证，含中文回答）
+// 免费模型白名单（OpenRouter 当前全部 :free 模型 + 自动路由，2026-12-10 逐个实测）。
+// 部分模型有上游限流/地区限制，前端会标注状态；失败时在回答卡里明确提示，不影响其他模型。
 const ALLOWED_MODELS = new Set([
   'nvidia/nemotron-3-ultra-550b-a55b:free',
-  'recursive/flint-v1.1:free',
-  'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
-  'liquid/lfm-3-1.7b:free',
+  'nvidia/nemotron-3.5-super-vl:free',
   'nvidia/nemotron-3.5-lightning:free',
+  'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+  'recursive/flint-v1.1:free',
+  '~recursive/flint-latest:free',
+  'liquid/lfm-3-1.7b:free',
+  'google/gemma-4-31b-it:free',
+  'google/gemma-4-26b-a4b-it:free',
+  'meta/muse-ember-1.1:free',
+  'scaledown/toolcall:free',
+  'openrouter/free',
 ])
 
 const VALID_ROLES = new Set(['user', 'assistant', 'system'])
