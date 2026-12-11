@@ -2358,6 +2358,22 @@ onUnmounted(() => {
 .col-manager a:hover { color: var(--link); text-decoration: underline; }
 .col-manager.sortable { cursor: pointer; user-select: none; }
 .col-manager.sortable:hover { background: #e0e7ef; }
+/* 数字等宽：中文主字体(PingFang SC)在 macOS 上 tabular-nums 常失效，
+   显式给纯数字列指定系统等宽字体，保证 1/0/小数点同宽、列对齐。
+   .col-code 已是 monospace，这里保持同一字体栈观感一致。 */
+.fund-table .col-scale,
+.fund-table .col-growth,
+.fund-table .col-fee,
+.fund-table .col-inst,
+.fund-table .col-ret,
+.fund-table .col-num,
+.fund-table .col-pct,
+.fund-table .col-score,
+.fund-table .col-score .score-val {
+  font-family: ui-monospace, 'SF Mono', 'Menlo', 'Consolas', 'Liberation Mono', monospace;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
 .col-scale { width: 74px; text-align: right; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .col-scale.sortable { cursor: pointer; user-select: none; }
 .col-scale.sortable:hover { background: #e0e7ef; }
