@@ -99,7 +99,7 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, reactive } from 'vue'
 import { toast } from '../../composables/useToast.js'
 
 // 两个聚合平台。模型白名单需分别与后端代理保持一致：
@@ -157,7 +157,8 @@ const models = computed(() => PLATFORM_CONFIG[platform.value].models)
 const stableIds = computed(() => PLATFORM_CONFIG[platform.value].stable)
 
 // 每个平台一套完整独立状态（勾选 / 对话 / 上下文 / 输入），切 tab 时整体恢复，不清空。
-const platformState = {
+// 必须 reactive：否则 computed 的 get/set 代理读写普通对象不会触发视图更新（输入框字数不涨、按钮不亮）。
+const platformState = reactive({
   openrouter: {
     selected: [PLATFORM_CONFIG.openrouter.stable[0], PLATFORM_CONFIG.openrouter.stable[2]],
     history: [],
@@ -170,7 +171,7 @@ const platformState = {
     turns: [],
     question: '',
   },
-}
+})
 const busy = ref(false)
 const usage = ref({ openrouter: null, requesty: null })
 
