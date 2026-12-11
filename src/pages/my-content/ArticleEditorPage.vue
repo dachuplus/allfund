@@ -1,7 +1,7 @@
 <template>
   <div class="ed-page">
     <header class="ed-header">
-      <h1 class="ed-title">{{ isEdit ? '编辑文章' : '观点-写文章' }}</h1>
+      <h1 class="ed-title">{{ isEdit ? '编辑文章' : '写文章' }}</h1>
       <button class="ed-cancel" @click="goBack">取消</button>
     </header>
 
@@ -316,7 +316,7 @@ watch(previewMode, (val) => { if (!val) nextTick(resizeTextarea) })
 
 /** 分类选项（与 DB CHECK 约束一致） */
 const categoryOptions = [
-  { value: 'blog', label: '观点' },
+  { value: 'blog', label: '文章' },
   { value: 'film', label: '影视' },
   { value: 'food', label: '美食' },
   { value: 'game', label: '游戏' },

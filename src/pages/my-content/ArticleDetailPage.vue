@@ -20,7 +20,7 @@
       <article class="dp-article">
         <h1 class="dp-title">{{ article.title }}</h1>
         <div class="dp-meta">
-          <span>个人观点</span>
+          <span>文章</span>
           <span class="dp-cat">{{ catLabel(article.category) }}</span>
           <span v-if="article.published_at">· {{ formatDateTime(article.published_at) }}</span>
           <span>· {{ article.views || 0 }} 浏览</span>
@@ -37,7 +37,7 @@
     </main>
   </div>
   <div v-else-if="loading" class="dp-loading">加载中…</div>
-  <div v-else-if="blocked" class="dp-empty">该观点内容已关闭，暂不可访问。</div>
+  <div v-else-if="blocked" class="dp-empty">该文章内容已关闭，暂不可访问。</div>
   <div v-else class="dp-empty">文章不存在或尚未发布。</div>
 </template>
 
@@ -66,8 +66,8 @@ const renderedContent = computed(() => renderMarkdown(article.value?.content || 
 
 /** 分类 key → 中文标签（缺省回退「博客」） */
 function catLabel(c) {
-  const map = { blog: '观点', film: '影视', food: '美食', game: '游戏' }
-  return map[c] || '观点'
+  const map = { blog: '文章', film: '影视', food: '美食', game: '游戏' }
+  return map[c] || '文章'
 }
 
 /** 加载单篇文章（正文与附属请求解耦，附属失败绝不清空已渲染正文） */

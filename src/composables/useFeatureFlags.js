@@ -155,7 +155,7 @@ export const FEATURE_GROUPS = [
     title: '一级功能（总开关）',
     items: [
       { key: 'content', label: '娱乐', desc: '娱乐内容，公开可读（无需登录）' },
-      { key: 'content-blog', label: '观点', desc: '观点内容，公开可读（无需登录）；关闭后观点 Tab 与文章全站不可见。' },
+      { key: 'content-blog', label: '文章', desc: '文章内容，公开可读（无需登录）；关闭后文章 Tab 与文章全站不可见。' },
       { key: 'news', label: '选题', desc: '资讯聚合（/news），按影视/美食/基金/股票/科技/军事实时聚合公开内容；默认公开可读，关闭后入口隐藏且栏目不可访问。' },
       { key: 'toujiao', label: '投教', desc: '投教基地（/toujiao），聚合公募基金公司投资者教育公开内容；默认公开可读，关闭后入口隐藏且栏目不可访问。' },
       { key: 'signal', label: '策略', desc: '宏观信号、股债性价比、风格因子、行业估值' },

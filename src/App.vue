@@ -355,7 +355,7 @@ function handleRequestAccess() {
 /* ---- 全局金刚区 ---- */
 const quickLinks = [
   { path: '/content',          label: '娱乐', feature: 'content' },
-  { path: '/blog',             label: '观点', feature: 'content-blog' },
+  { path: '/blog',             label: '文章', feature: 'content-blog' },
   { path: '/news',             label: '选题', feature: 'news' },
   { path: '/toujiao',          label: '投教', feature: 'toujiao' },
   { path: '/signal',           label: '策略', feature: 'signal' },

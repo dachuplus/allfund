@@ -320,7 +320,7 @@ const isBlogMode = computed(() => route.meta?.tab === 'blog')
 //  - 娱乐模式（/content 路由）：看板 / 9+1 / 片库 / 美食 / 工具 / 游戏 / 奥数 / 语文 / 英文 / 信奥
 const category = ref(isBlogMode.value ? 'blog' : 'dashboard')
 const categories = computed(() => isBlogMode.value
-  ? [{ key: 'blog', label: '观点', feature: 'content-blog' }]
+  ? [{ key: 'blog', label: '文章', feature: 'content-blog' }]
   : [
       { key: 'dashboard', label: '看板', feature: 'content-dashboard' },
       { key: 'film', label: '9+1', feature: 'content-film' },
@@ -344,7 +344,7 @@ const visibleCategories = computed(() => {
 /** 分类 key → 中文标签（缺省回退「博客」） */
 function catLabel(c) {
   const m = categories.value.find((x) => x.key === c)
-  return m ? m.label : '观点'
+  return m ? m.label : '文章'
 }
 
 // 奥数下辖机构 Tab：高斯 / 初联 / 蘑菇 / 学而思MC-club / 乐读集训队
