@@ -112,7 +112,7 @@ import { toast } from '../../composables/useToast.js'
 // 两个聚合平台。模型白名单需分别与后端代理保持一致：
 //  - functions/api/openrouter-chat.js → ALLOWED_MODELS
 //  - functions/api/requesty-chat.js   → ALLOWED_MODELS
-// 均为 2026-12-10 逐个实测；desc 为实测状态提示，仅作参考。
+// 均为 2026-12-10/11 逐个实测；desc 为实测状态提示，仅作参考。
 const PLATFORM_CONFIG = {
   openrouter: {
     api: '/api/openrouter-chat',
@@ -146,11 +146,14 @@ const PLATFORM_CONFIG = {
     models: [
       { id: 'nvidia/nemotron-3-ultra-550b-a55b', label: 'NVIDIA Nemotron 3 Ultra', desc: '推理型，实测可用' },
       { id: 'nvidia/nemotron-3.5-lightning-30b-a3b', label: 'NVIDIA Nemotron 3.5 Lightning', desc: '快速推理，实测可用' },
+      { id: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', label: 'NVIDIA Nemotron 3 Nano Omni', desc: '多模态推理，实测可用' },
       { id: 'google/gemma-4-31b-it', label: 'Google Gemma 4 31B', desc: '实测可用' },
     ],
+    // /v1/models 中 4 个免费文字模型已全部实测通过；“只选实测可用”即全选。
     stable: [
       'nvidia/nemotron-3-ultra-550b-a55b',
       'nvidia/nemotron-3.5-lightning-30b-a3b',
+      'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
       'google/gemma-4-31b-it',
     ],
   },
@@ -167,13 +170,13 @@ const stableIds = computed(() => PLATFORM_CONFIG[platform.value].stable)
 // 必须 reactive：否则 computed 的 get/set 代理读写普通对象不会触发视图更新（输入框字数不涨、按钮不亮）。
 const platformState = reactive({
   openrouter: {
-    selected: [PLATFORM_CONFIG.openrouter.stable[0], PLATFORM_CONFIG.openrouter.stable[2]],
+    selected: [PLATFORM_CONFIG.openrouter.models[0].id],
     history: [],
     turns: [],
     question: '',
   },
   requesty: {
-    selected: [...PLATFORM_CONFIG.requesty.stable],
+    selected: [PLATFORM_CONFIG.requesty.models[0].id],
     history: [],
     turns: [],
     question: '',

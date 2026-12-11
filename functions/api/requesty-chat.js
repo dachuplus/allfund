@@ -29,12 +29,13 @@ const MAX_MESSAGES = 24
 const MAX_TOTAL_CHARS = 12000
 const MAX_MAX_TOKENS = 2000
 
-// 实测可用免费模型白名单（2026-12-10 逐个 curl 验证，cost=0）。
+// 免费文字问答模型白名单：2026-12-11 从 /v1/models 按 input_price=0 且 output_price=0
+// 且 supports_output_text=true 筛出全部 4 个，并逐个实调验证 cost=0。
 // Requesty 免费模型偶发 403（20 次/分钟限流），代理层自动重试一次。
-// 下架/不可用的 ID（super-120b / content-safety / muse-glimmer / ling 系列 / laguna 系列）已排除。
 const ALLOWED_MODELS = new Set([
   'nvidia/nemotron-3-ultra-550b-a55b',
   'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
   'google/gemma-4-31b-it',
 ])
 

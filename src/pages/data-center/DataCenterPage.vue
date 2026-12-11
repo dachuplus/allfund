@@ -240,6 +240,12 @@
               <td><span class="version-current">当前线上</span></td>
             </tr>
             <tr>
+              <td>v4.1.6</td>
+              <td>2026-12-11</td>
+              <td><code>c92d5ee5</code></td>
+              <td><span class="version-history">历史版本（AI 大 PK 标注欠费停机模型）</span></td>
+            </tr>
+            <tr>
               <td>v4.1.5</td>
               <td>2026-12-11</td>
               <td><code>593f9b7c</code></td>
