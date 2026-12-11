@@ -302,6 +302,7 @@ def validate_staging(metrics):
       GROUP BY s.metric
     ''', timeout=300)
     omap = {r['metric']: float(r['max_diff'] or 0) for r in overlap}
+    stale_but_unchanged = []
 
     for m in metrics:
         st = smap[m]
@@ -316,8 +317,15 @@ def validate_staging(metrics):
             )
         latest = str(st['last_date'])[:10]
         max_days = FRESHNESS_DAYS[m]
-        if latest < time.strftime('%Y-%m-%d', time.localtime(time.time() - max_days * 86400)):
-            raise RuntimeError(f'中间表校验失败：{m} 最新日期 {latest} 超过 {max_days} 天未更新')
+        cutoff = time.strftime('%Y-%m-%d', time.localtime(time.time() - max_days * 86400))
+        if latest < cutoff:
+            prod_latest = str(pt.get('last_date') or '')[:10]
+            # 上游序列可能整体停更（如 shibor_on）。只要 staging 没有比生产更旧，
+            # 就不允许它阻断其它已经刷新到最新日期的指标写入生产。
+            if prod_latest and latest >= prod_latest:
+                stale_but_unchanged.append((m, latest, max_days))
+            else:
+                raise RuntimeError(f'中间表校验失败：{m} 最新日期 {latest} 超过 {max_days} 天未更新')
         tol = RANGE[m][2]
         diff = omap.get(m, 0.0)
         if diff > tol:
@@ -328,6 +336,9 @@ def validate_staging(metrics):
             flush=True,
         )
     print('  ✓ 中间表校验全部通过', flush=True)
+    if stale_but_unchanged:
+        note = ', '.join(f'{m}={latest}(>{days}天,与生产齐平)' for m, latest, days in stale_but_unchanged)
+        print(f'  ! 上游停更但未倒退，未阻断本批 promote: {note}', flush=True)
 
 
 def promote_staging(metrics):

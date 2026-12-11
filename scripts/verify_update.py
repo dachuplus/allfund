@@ -127,8 +127,10 @@ def main():
     if categories:
         cats = set()
         for c in categories:
-            cats.add(c.get('t0', ''))
-        print(f'  覆盖分类: {sorted(cats)}')
+            # PostgREST 对 NULL 返回键值为 None；不能用 get(..., '') 归一化。
+            # 空分类代表新发/未披露，按可显示哨兵值纳入统计，避免 sorted(None, str) 崩溃。
+            cats.add(c.get('t0') or '(空)')
+        print(f'  覆盖分类: {sorted(cats, key=str)}')
     else:
         print(f'  WARNING: 无法查询分类')
         errors += 1
