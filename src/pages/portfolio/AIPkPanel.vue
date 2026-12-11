@@ -17,6 +17,11 @@
         所有选品与推理均基于 fund_scores 真实指标（收益/回撤/夏普/规模），模型不引用任何表外或网络信息，无编造、无模拟。
       </p>
       <div class="aipk-src">数据来源：公开网络（靠谱指数基金库，真实收益，非模拟）</div>
+      <div class="aipk-paused-note">
+        <strong>暂停更新标注（2026-12-11）：</strong>
+        百炼路由的 DeepSeek / 千问 / 智谱 / Kimi / MiniMax 当前返回 <code>Arrearage</code> 欠费 400；
+        文心一言返回 403；豆包返回 403。以上模型保留历史选基与收益展示，恢复授权前不会生成新一期调仓。
+      </div>
     </div>
 
     <!-- 模型阵容 -->
@@ -43,8 +48,10 @@
             {{ m.is_custom ? '自建' : (m.mode === 'real' ? '真实' : m.mode === 'pending' ? '待接入' : '规则') }}
           </span>
           <span v-if="m.api_provider === 'qwen'" class="aipk-ds-badge">百炼</span>
+          <span v-if="modelStatus(m)" class="aipk-model-paused" :title="modelStatus(m).detail">{{ modelStatus(m).label }}</span>
         </div>
         <div class="aipk-model-persona">{{ modelTagline(m) }}</div>
+        <div v-if="modelStatus(m)" class="aipk-model-status">{{ modelStatus(m).detail }}</div>
         <div class="aipk-model-ret" v-if="m.mode !== 'pending'" :class="retClass(modelReturns[m.id]?.r1y)">
           近1年组合收益 {{ fmtRet(modelReturns[m.id]?.r1y) }}
         </div>
@@ -621,6 +628,19 @@ const PROVIDER_LABEL = {
   zhipu: '智谱 · 千问百炼',
   kimi: 'Kimi · 千问百炼',
   minimax: 'MiniMax · 千问百炼',
+}
+// 2026-12-11 实测：百炼路由欠费、文心/豆包授权 403。保留历史收益，但明确标注暂停更新。
+const PAUSED_MODEL_STATUS = {
+  ds: { label: '欠费停机', detail: '百炼 Arrearage 欠费 400 · 暂停更新' },
+  qwen: { label: '欠费停机', detail: '百炼 Arrearage 欠费 400 · 暂停更新' },
+  zhipu: { label: '欠费停机', detail: '百炼 Arrearage 欠费 400 · 暂停更新' },
+  kimi: { label: '欠费停机', detail: '百炼 Arrearage 欠费 400 · 暂停更新' },
+  minimax: { label: '欠费停机', detail: '百炼 Arrearage 欠费 400 · 暂停更新' },
+  wenxin: { label: '授权失败', detail: '文心一言 403 · 暂停更新' },
+  doubao: { label: '授权失败', detail: '豆包 403 · 暂停更新' },
+}
+function modelStatus(m) {
+  return m && PAUSED_MODEL_STATUS[m.id] ? PAUSED_MODEL_STATUS[m.id] : null
 }
 // 取代旧的固定「人设」文案：现在每个模型都按自身推理逻辑自主选基
 function modelTagline(m) {
@@ -1282,6 +1302,12 @@ async function toggleModelActive(m) {
 /* 千问百炼聚合平台徽标 */
 .aipk-ds-badge { font-size: 12px; font-weight: 700; padding: 1px 8px; margin-left: 6px; color: #fff; background: #b8860b; }
 
+/* 停更/欠费标注 */
+.aipk-paused-note { font-size: 14px; line-height: 1.6; color: #0b0c0c; background: #fff4e0; border-left: 4px solid #f47738; padding: 10px 12px; margin-top: 12px; }
+.aipk-paused-note code { font-size: 13px; background: #fff; border: 1px solid #f0c89a; padding: 0 4px; }
+.aipk-model-paused { font-size: 12px; font-weight: 700; padding: 1px 8px; margin-left: 6px; color: #fff; background: #d4351c; }
+.aipk-model-status { font-size: 13px; color: #d4351c; line-height: 1.5; margin-bottom: 8px; }
+
 /* 时间线模式注记 */
 .aipk-tl-mode-note { font-size: 13px; font-weight: 400; color: var(--text-secondary); }
 
@@ -1290,7 +1316,7 @@ async function toggleModelActive(m) {
 /* 模型阵容 */
 .aipk-models { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--space-md); margin-bottom: var(--space-xl); }
 .aipk-model { background: #fff; border: 1px solid var(--border); border-top: 4px solid #1d70b8; padding: var(--space-md); }
-.aipk-model-hd { display: flex; align-items: center; gap: var(--space-sm); margin-bottom: var(--space-sm); }
+.aipk-model-hd { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-sm); margin-bottom: var(--space-sm); }
 .aipk-dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; flex: none; }
 .aipk-model-name { font-size: 17px; font-weight: 700; }
 .aipk-model-short { font-size: 13px; font-weight: 700; }
