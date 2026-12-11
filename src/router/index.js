@@ -4,7 +4,7 @@ import { supabase } from '../api/supabase.js'
 const routes = [
   {
     path: '/',
-    component: () => import('../pages/my-content/MyContentPage.vue'),
+    component: () => import('../pages/home/HomePage.vue'),
     meta: {
       tab: 'home',
       feature: 'content',
