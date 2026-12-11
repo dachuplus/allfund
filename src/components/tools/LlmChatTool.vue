@@ -13,9 +13,11 @@
         :key="p.key"
         class="llm-platform-tab"
         :class="{ active: platform === p.key }"
+        role="tab"
+        :aria-selected="platform === p.key"
         @click="switchPlatform(p.key)"
       >
-        <span class="llm-plat-name">{{ p.label }}</span>
+        <span class="llm-plat-name"><span class="llm-plat-check" aria-hidden="true">✓</span>{{ p.label }}</span>
         <span class="llm-plat-quota">{{ p.quota }}</span>
         <span class="llm-plat-used" v-if="usage[p.key] !== null">今日 {{ usage[p.key] }} 次</span>
       </div>
@@ -316,7 +318,12 @@ function clearAll() {
 .llm-platform-tab:last-child { border-right: none; }
 .llm-platform-tab:hover { background: #f8f8f8; }
 .llm-platform-tab.active { background: #1d70b8; color: #fff; box-shadow: inset 0 -4px 0 #003078; }
-.llm-plat-name { font-size: 16px; font-weight: 700; }
+.llm-plat-name { font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+.llm-plat-check {
+  width: 14px; height: 14px; flex: 0 0 14px; border: 2px solid #b1b4b6; background: #fff;
+  color: transparent; font-size: 12px; line-height: 10px; text-align: center;
+}
+.llm-platform-tab.active .llm-plat-check { border-color: #fff; background: #fff; color: #1d70b8; }
 .llm-plat-quota { font-size: 12px; opacity: .85; }
 .llm-plat-used { font-size: 12px; opacity: .85; }
 .llm-models { border: 1px solid #b1b4b6; padding: 12px 14px 8px; margin: 0 0 16px; }
