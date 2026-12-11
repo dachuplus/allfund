@@ -12,7 +12,22 @@
         合规提示：内容须为独立性研究，建议避免「保本 / 稳赚 / 必涨 / 推荐买入 / 代客理财」等表述。
       </div>
 
+      <!-- 本地草稿恢复提示：检测到未发布的本地草稿时显示 -->
+      <div v-if="draftFound" class="ed-draft-restore">
+        <div class="ed-draft-restore-text">
+          <strong>发现未保存的本地草稿</strong>（{{ draftTimeText }}，正文约 {{ draftWordCount }} 字）。是否恢复到编辑器？
+        </div>
+        <div class="ed-draft-restore-ops">
+          <button type="button" class="ed-draft-btn ed-draft-btn--restore" @click="restoreDraft">恢复草稿</button>
+          <button type="button" class="ed-draft-btn" @click="discardDraft">丢弃</button>
+        </div>
+      </div>
+
       <div class="ed-form">
+        <div class="ed-autosave-bar">
+          <span :class="['ed-autosave-flag', 'ed-autosave-flag--' + autoSaveState]"></span>
+          <span>{{ autoSaveText }}</span>
+        </div>
         <label class="ed-field">
           <span class="ed-label">标题 *</span>
           <input v-model="form.title" class="ed-input" maxlength="200" placeholder="文章标题" />
@@ -313,6 +328,114 @@ function onTextareaResizeEnd() {
 
 watch(() => form.value.content, () => nextTick(resizeTextarea))
 watch(previewMode, (val) => { if (!val) nextTick(resizeTextarea) })
+
+/* ---- 本地自动保存草稿（localStorage，不依赖登录/网络，防忘记保存丢失） ---- */
+const DRAFT_KEY = 'allfund_article_draft_v1'
+// 草稿 key 按「文章 id（编辑）/ 新建」区分，避免不同文章互相覆盖
+const draftKey = computed(() => isEdit.value ? (DRAFT_KEY + '_edit_' + route.params.id) : (DRAFT_KEY + '_new'))
+const autoSaveState = ref('idle') // idle | dirty | saved | error
+const autoSavedAt = ref(0)
+const draftFound = ref(null) // { form, savedAt } 检测到的本地草稿
+const autoSaveText = computed(() => {
+  if (autoSaveState.value === 'dirty') return '正在输入，稍后自动存到本机…'
+  if (autoSaveState.value === 'saved' && autoSavedAt.value) {
+    return '已自动存到本机 ' + new Date(autoSavedAt.value).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) + '（关闭页面也不会丢）'
+  }
+  if (autoSaveState.value === 'error') return '本机保存失败，请及时点「保存草稿」'
+  return '输入内容会自动存到本机浏览器，忘记发布也能找回'
+})
+const draftTimeText = computed(() => {
+  if (!draftFound.value?.savedAt) return ''
+  return new Date(draftFound.value.savedAt).toLocaleString('zh-CN', {
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+  })
+})
+const draftWordCount = computed(() => (draftFound.value?.form?.content || '').replace(/\s/g, '').length)
+
+function readLocalDraft() {
+  try {
+    const raw = localStorage.getItem(draftKey.value)
+    if (!raw) return null
+    const d = JSON.parse(raw)
+    // 结构校验 + 至少有标题或正文才算有效草稿
+    if (!d || !d.form || typeof d.form !== 'object') return null
+    if (!(d.form.title || '').trim() && !(d.form.content || '').trim()) return null
+    return d
+  } catch (e) {
+    return null
+  }
+}
+
+function clearLocalDraft() {
+  try { localStorage.removeItem(draftKey.value) } catch (e) { /* 隐私模式下忽略 */ }
+}
+
+let autoSaveTimer = null
+let initializing = true // load() 回填服务器内容期间暂停自动保存，避免覆盖本地草稿
+function scheduleAutoSave() {
+  // 初始化回填 / 恢复提示未处理时不写草稿，等用户选「恢复/丢弃」后再开始自动保存
+  if (initializing || draftFound.value) return
+  autoSaveState.value = 'dirty'
+  clearTimeout(autoSaveTimer)
+  autoSaveTimer = setTimeout(() => {
+    const f = form.value
+    // 全空则不写草稿（避免空白草稿占位）
+    if (!(f.title || '').trim() && !(f.content || '').trim()) {
+      clearLocalDraft()
+      autoSaveState.value = 'idle'
+      return
+    }
+    try {
+      localStorage.setItem(draftKey.value, JSON.stringify({
+        form: {
+          title: f.title || '', summary: f.summary || '', tagsRaw: f.tagsRaw || '',
+          cover_image: f.cover_image || '', content: f.content || '', category: f.category || 'blog',
+        },
+        savedAt: Date.now(),
+      }))
+      autoSavedAt.value = Date.now()
+      autoSaveState.value = 'saved'
+    } catch (e) {
+      autoSaveState.value = 'error' // 容量超限/隐私模式，提示手动保存
+    }
+  }, 1200)
+}
+
+// 只在表单字段真正变化时触发；load() 回填服务器内容也算一次变化，
+// 但下面的 checkLocalDraft() 会在 load 之后比对，若一致则不提示恢复。
+watch(form, () => scheduleAutoSave(), { deep: true })
+
+function checkLocalDraft() {
+  const d = readLocalDraft()
+  if (!d) return
+  const f = form.value
+  // 与当前编辑器内容一致（例如刚存过又刷新），无需提示
+  const same = ['title', 'summary', 'tagsRaw', 'cover_image', 'content', 'category']
+    .every(k => (d.form[k] || '') === (f[k] || ''))
+  if (same) { autoSavedAt.value = d.savedAt || Date.now(); autoSaveState.value = 'saved'; return }
+  draftFound.value = d
+}
+
+function restoreDraft() {
+  if (!draftFound.value) return
+  const d = draftFound.value
+  form.value = {
+    title: d.form.title || '', summary: d.form.summary || '', tagsRaw: d.form.tagsRaw || '',
+    cover_image: d.form.cover_image || '', content: d.form.content || '', category: d.form.category || 'blog',
+  }
+  draftFound.value = null
+  autoSavedAt.value = d.savedAt || Date.now()
+  autoSaveState.value = 'saved'
+  toast('已恢复本机草稿', 'success')
+  nextTick(resizeTextarea)
+}
+
+function discardDraft() {
+  clearLocalDraft()
+  draftFound.value = null
+  autoSaveState.value = 'idle'
+  toast('已丢弃本机草稿', 'info')
+}
 
 /** 分类选项（与 DB CHECK 约束一致） */
 const categoryOptions = [
@@ -787,6 +910,11 @@ async function onSave(targetStatus) {
     }
     clearTimeout(timer)
     uploadProgress.value = null
+    // 已成功写入服务端，清除本机自动保存草稿，避免下次进入误提示恢复
+    clearTimeout(autoSaveTimer)
+    clearLocalDraft()
+    draftFound.value = null
+    autoSaveState.value = 'idle'
     toast(result && result.scheduled ? '已设置定时发布' : (targetStatus === 'published' ? '已发布' : '已保存草稿'), 'success')
 
     // 公众号同步发布（仅在「已发布」状态且用户开启了微信同步时触发）
@@ -906,6 +1034,8 @@ async function pushToWechat() {
 
 onMounted(async () => {
   await load()
+  checkLocalDraft()   // 回填完成后再检测本地草稿，避免回填内容触发的自动保存覆盖草稿
+  initializing = false
   nextTick(resizeTextarea)
 })
 </script>
@@ -953,6 +1083,31 @@ onMounted(async () => {
   line-height: 1.6;
   margin-bottom: var(--space-md);
 }
+.ed-draft-restore {
+  background: #e8f1fb;
+  border-left: 4px solid #1d70b8;
+  padding: 12px 14px;
+  margin-bottom: var(--space-md);
+  font-size: 14px;
+  color: var(--text-primary);
+}
+.ed-draft-restore-text { line-height: 1.6; margin-bottom: 10px; }
+.ed-draft-restore-ops { display: flex; gap: 8px; flex-wrap: wrap; }
+.ed-draft-btn {
+  padding: 7px 14px; font-size: 14px; cursor: pointer;
+  background: #fff; color: #1d70b8; border: 2px solid #1d70b8;
+}
+.ed-draft-btn:hover { background: #eef6fc; }
+.ed-draft-btn--restore { background: #1d70b8; color: #fff; }
+.ed-draft-btn--restore:hover { background: #003078; }
+.ed-autosave-bar {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 13px; color: var(--text-secondary); line-height: 1.4;
+}
+.ed-autosave-flag { width: 8px; height: 8px; flex: 0 0 8px; background: #b1b4b6; }
+.ed-autosave-flag--dirty { background: #f47738; }
+.ed-autosave-flag--saved { background: #00703c; }
+.ed-autosave-flag--error { background: #d4351c; }
 .ed-form { display: flex; flex-direction: column; gap: var(--space-md); }
 .ed-field { display: flex; flex-direction: column; gap: 6px; }
 .ed-label { font-size: 14px; font-weight: 700; color: var(--text-primary); }
