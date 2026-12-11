@@ -158,9 +158,11 @@ def build_category_summary():
     return rows
 
 
-def build_candidate_pool(chosen_t1s):
+def build_candidate_pool(chosen_t1s, pool_per_cat=None):
     """针对模型选定的二级分类，从 fund_scores 取 Top POOL_PER_CAT（按 k_all 倒序）作为单品候选。
-    排除持有期/定开等锁定期产品（最高风控）。返回 {t1: [fund,...]}。"""
+    排除持有期/定开等锁定期产品（最高风控）。返回 {t1: [fund,...]}。
+    免费推理模型思考 token 消耗大，可显式缩小每类候选，仍全部来自 fund_scores 真实数据。"""
+    per_cat = pool_per_cat or POOL_PER_CAT
     pool = {}
     for t1 in chosen_t1s:
         t1q = t1.replace("'", "''")
@@ -170,7 +172,7 @@ def build_candidate_pool(chosen_t1s):
             "k_all": "not.is.null",
             "r1y": "not.is.null",
             "order": "k_all.desc",
-            "limit": str(POOL_PER_CAT),
+            "limit": str(per_cat),
         }, table="fund_scores")
         funds = [f for f in rows if not is_locked_fund(f.get("n"))]
         pool[t1] = funds
@@ -433,6 +435,74 @@ def call_qwen(model_id, prompt_messages, key):
     return content
 
 
+def call_compatible_free(url, model_id, prompt_messages, key, label, max_tokens=20000, extra=None):
+    """OpenRouter / Requesty 免费模型：OpenAI 兼容端点，强制 JSON 输出。
+
+    免费推理模型会把大部分 token 花在 reasoning 上；8192 会出现 content 为空，
+    因此固定 20000。Requesty/Gemma 另传 enable_thinking=false 提高正文产出稳定性。
+    """
+    body = {
+        "model": model_id,
+        "messages": prompt_messages,
+        "temperature": 0.7,
+        "max_tokens": max_tokens,
+        "response_format": {"type": "json_object"},
+    }
+    if extra:
+        body.update(extra)
+    last = None
+    for attempt in range(2):
+        try:
+            r = requests.post(
+                url,
+                headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                json=body,
+                timeout=300,
+            )
+            if r.status_code in (403, 429, 500, 502, 503, 504) and attempt == 0:
+                last = RuntimeError(f"{label} API 返回 {r.status_code}: {r.text[:200]}")
+                time.sleep(5)
+                continue
+            if r.status_code != 200:
+                raise RuntimeError(f"{label} API 返回 {r.status_code}: {r.text[:400]}")
+            msg = (r.json().get("choices") or [{}])[0].get("message") or {}
+            content = msg.get("content") or ""
+            if not content:
+                raise RuntimeError(f"{label} 模型({model_id})返回空正文")
+            return content
+        except RuntimeError:
+            raise
+        except Exception as e:
+            last = e
+            if attempt == 0:
+                time.sleep(5)
+                continue
+            raise
+    raise last or RuntimeError(f"{label} 调用失败")
+
+
+def call_openrouter(model_id, prompt_messages, key):
+    return call_compatible_free(
+        "https://openrouter.ai/api/v1/chat/completions",
+        model_id,
+        prompt_messages,
+        key,
+        "OpenRouter",
+        extra={"enable_thinking": False},
+    )
+
+
+def call_requesty(model_id, prompt_messages, key):
+    return call_compatible_free(
+        "https://router.requesty.ai/v1/chat/completions",
+        model_id,
+        prompt_messages,
+        key,
+        "Requesty",
+        extra={"enable_thinking": False},
+    )
+
+
 def call_wenxin(model_id, prompt_messages, key):
     url = "https://qianfan.baidubce.com/v2/chat/completions"
     body = {
@@ -533,6 +603,10 @@ def call_model(model, prompt_messages):
         return call_deepseek(model.get("api_model") or "deepseek-chat", prompt_messages, key)
     if provider == "qwen":
         return call_qwen(model.get("api_model") or "qwen-plus", prompt_messages, key)
+    if provider == "openrouter":
+        return call_openrouter(model.get("api_model") or "", prompt_messages, key)
+    if provider == "requesty":
+        return call_requesty(model.get("api_model") or "", prompt_messages, key)
     if provider == "wenxin":
         return call_wenxin(model.get("api_model") or "ernie-4.5-8k-preview", prompt_messages, key)
     if provider == "zhipu":
@@ -576,7 +650,9 @@ def run_model(model, cat_summary, period_month, dry_run):
     print(f"  [STEP1] 选中品类: {', '.join(chosen)}")
 
     # ---------- Step 2：选单品 ----------
-    pool = build_candidate_pool(chosen)
+    # 免费聚合平台的推理模型思考 token 很重：每类候选压缩到 12 只，避免 20k 预算被 reasoning 吃光。
+    pool_limit = 12 if model.get("api_provider") in ("openrouter", "requesty") else None
+    pool = build_candidate_pool(chosen, pool_limit)
     msgs2, code_to_fund, name_to_fund = build_single_messages(model, cat_logic, pool)
     try:
         raw2 = call_model(model, msgs2)

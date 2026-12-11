@@ -66,6 +66,8 @@ jobs:
       SUPABASE_PAT: ${{ secrets.SUPABASE_PAT }}
       ARK_API_KEY: ${{ secrets.ARK_API_KEY }}
       QWEN_API_KEY: ${{ secrets.QWEN_API_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      REQUESTY_API_KEY: ${{ secrets.REQUESTY_API_KEY }}
       WENXIN_API_KEY: ${{ secrets.WENXIN_API_KEY }}
     steps:
       - name: 检出代码

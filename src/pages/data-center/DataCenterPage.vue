@@ -240,6 +240,12 @@
               <td><span class="version-current">当前线上</span></td>
             </tr>
             <tr>
+              <td>v4.1.7</td>
+              <td>2026-12-11</td>
+              <td><code>b49313a8</code></td>
+              <td><span class="version-history">历史版本（补全 Requesty 免费模型并默认只勾选首个）</span></td>
+            </tr>
+            <tr>
               <td>v4.1.6</td>
               <td>2026-12-11</td>
               <td><code>c92d5ee5</code></td>

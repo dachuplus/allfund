@@ -11,16 +11,18 @@
       </div>
       <p class="card-desc">
         让多个大模型各自挑选 5 只基金、每只 20% 等权，每月 1 日调仓，比一比谁的收益更好。
-        由 <b>7 个真实大模型</b>基于 ALLFUND 靠谱指数（fund_scores）真实数据，先选二级分类(t1)品类、再在该品类内选单品（含豆包·火山方舟真实模型），
+        由 <b>{{ models.length }} 个真实大模型</b>基于 ALLFUND 靠谱指数（fund_scores）真实数据，先选二级分类(t1)品类、再在该品类内选单品（含豆包·火山方舟真实模型），
         并给出两层逻辑（第一层品类选择 · 第二层单品选择）；各模型按自身推理逻辑自主决策，目标只有一个——跑赢对手。
-        通过「千问百炼」聚合平台调用的模型已在卡片上标注<span class="aipk-ds-badge">百炼</span>徽标。
+        通过「千问百炼」聚合平台调用的模型已在卡片上标注<span class="aipk-ds-badge">百炼</span>徽标；
+        OpenRouter / Requesty 免费模型标注<span class="aipk-free-badge">免费</span>徽标，收费模型暂停的已标注<span class="aipk-model-paused">欠费停机</span>。
         所有选品与推理均基于 fund_scores 真实指标（收益/回撤/夏普/规模），模型不引用任何表外或网络信息，无编造、无模拟。
       </p>
       <div class="aipk-src">数据来源：公开网络（靠谱指数基金库，真实收益，非模拟）</div>
       <div class="aipk-paused-note">
         <strong>暂停更新标注（2026-12-11）：</strong>
-        百炼路由的 DeepSeek / 千问 / 智谱 / Kimi / MiniMax 当前返回 <code>Arrearage</code> 欠费 400；
+        收费的百炼路由 DeepSeek / 千问 / 智谱 / Kimi / MiniMax 当前返回 <code>Arrearage</code> 欠费 400；
         文心一言返回 403；豆包返回 403。以上模型保留历史选基与收益展示，恢复授权前不会生成新一期调仓。
+        新增 OpenRouter / Requesty 免费模型已基于真实 fund_scores 数据生成 2026-12 当期选基，卡片带「免费」徽标。
       </div>
     </div>
 
@@ -48,6 +50,7 @@
             {{ m.is_custom ? '自建' : (m.mode === 'real' ? '真实' : m.mode === 'pending' ? '待接入' : '规则') }}
           </span>
           <span v-if="m.api_provider === 'qwen'" class="aipk-ds-badge">百炼</span>
+          <span v-if="isFreeModel(m)" class="aipk-free-badge">免费</span>
           <span v-if="modelStatus(m)" class="aipk-model-paused" :title="modelStatus(m).detail">{{ modelStatus(m).label }}</span>
         </div>
         <div class="aipk-model-persona">{{ modelTagline(m) }}</div>
@@ -628,6 +631,16 @@ const PROVIDER_LABEL = {
   zhipu: '智谱 · 千问百炼',
   kimi: 'Kimi · 千问百炼',
   minimax: 'MiniMax · 千问百炼',
+  'or-nemotron-ultra': 'NVIDIA Nemotron 3 Ultra · OpenRouter 免费',
+  'or-nemotron-lightning': 'NVIDIA Nemotron 3.5 Lightning · OpenRouter 免费',
+  'or-nano-omni': 'NVIDIA Nemotron 3 Nano Omni · OpenRouter 免费',
+  'rq-gemma': 'Google Gemma 4 31B · Requesty 免费',
+  openrouter: 'OpenRouter 免费模型',
+  requesty: 'Requesty 免费模型',
+}
+const FREE_MODEL_IDS = new Set(['or-nemotron-ultra', 'or-nemotron-lightning', 'or-nano-omni', 'rq-gemma'])
+function isFreeModel(m) {
+  return !!(m && FREE_MODEL_IDS.has(m.id))
 }
 // 2026-12-11 实测：百炼路由欠费、文心/豆包授权 403。保留历史收益，但明确标注暂停更新。
 const PAUSED_MODEL_STATUS = {
@@ -1301,6 +1314,7 @@ async function toggleModelActive(m) {
 
 /* 千问百炼聚合平台徽标 */
 .aipk-ds-badge { font-size: 12px; font-weight: 700; padding: 1px 8px; margin-left: 6px; color: #fff; background: #b8860b; }
+.aipk-free-badge { font-size: 12px; font-weight: 700; padding: 1px 8px; margin-left: 6px; color: #fff; background: #00703c; }
 
 /* 停更/欠费标注 */
 .aipk-paused-note { font-size: 14px; line-height: 1.6; color: #0b0c0c; background: #fff4e0; border-left: 4px solid #f47738; padding: 10px 12px; margin-top: 12px; }
