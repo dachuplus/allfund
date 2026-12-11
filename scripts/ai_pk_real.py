@@ -468,6 +468,10 @@ def call_compatible_free(url, model_id, prompt_messages, key, label, max_tokens=
             msg = (r.json().get("choices") or [{}])[0].get("message") or {}
             content = msg.get("content") or ""
             if not content:
+                if attempt == 0:
+                    last = RuntimeError(f"{label} 模型({model_id})返回空正文，重试一次")
+                    time.sleep(5)
+                    continue
                 raise RuntimeError(f"{label} 模型({model_id})返回空正文")
             return content
         except RuntimeError:
