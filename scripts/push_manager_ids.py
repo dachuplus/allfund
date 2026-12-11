@@ -67,6 +67,27 @@ def api(method, path, body=None, retries=4):
             raise
 
 
+def ensure_branch():
+    """manager-data 是独立数据分支，首次运行时不存在，需基于默认分支创建。"""
+    try:
+        api("GET", f"/repos/{OWNER}/{REPO}/git/ref/heads/{BRANCH}")
+        return
+    except HTTPError as e:
+        if e.code != 404:
+            raise
+    repo = api("GET", f"/repos/{OWNER}/{REPO}")
+    base = repo.get("default_branch") or "main"
+    ref = api("GET", f"/repos/{OWNER}/{REPO}/git/ref/heads/{base}")
+    sha = ref.get("object", {}).get("sha", "")
+    if not sha:
+        sys.exit(f"建分支失败：取不到 {base} 的 sha")
+    api("POST", f"/repos/{OWNER}/{REPO}/git/refs", {
+        "ref": f"refs/heads/{BRANCH}",
+        "sha": sha,
+    })
+    print(f"已创建分支 {BRANCH}（基于 {base} {sha[:8]}）")
+
+
 def put_file(path, content_bytes, message):
     """用 Contents API 写文件（存在则更新，需 sha）。"""
     b64 = base64.b64encode(content_bytes).decode()
@@ -106,6 +127,7 @@ def main():
     ):
         sys.exit("校验失败：结构异常（期望 {code:{name:'数字ID'}}），拒绝推送")
 
+    ensure_branch()
     sha = put_file(TARGET, raw, f"经理跳转映射 {len(payload)} 只基金")
     print(f"推送完成: {BRANCH}/{TARGET} sha={sha[:12]}")
     print(f"CDN: https://cdn.jsdelivr.net/gh/{OWNER}/{REPO}@{BRANCH}/{TARGET}")

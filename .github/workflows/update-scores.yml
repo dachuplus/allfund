@@ -609,7 +609,6 @@ jobs:
 
       - name: 步骤5k — 生成基金经理跳转映射（只读聚合+校验）
         timeout-minutes: 20
-        continue-on-error: true
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           SUPABASE_PAT: ${{ secrets.SUPABASE_MGMT_TOKEN }}
@@ -624,7 +623,6 @@ jobs:
           python3 scripts/build_manager_ids.py
 
       - name: 推送经理跳转到 manager-data 分支
-        continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
