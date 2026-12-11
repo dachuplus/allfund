@@ -17,6 +17,7 @@
  */
 import { OPENROUTER_API_KEY as FILE_KEY } from './_openrouter_key.js'
 import { logUsage } from './_llm_log.js'
+import { extractContent, extractReasoning } from './_llm_reasoning.js'
 
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions'
 // EdgeOne Pages 函数平台上限约 15-17s，必须在被强杀前返回干净 JSON。
@@ -147,11 +148,13 @@ export async function onRequest(context) {
 
   const choice = Array.isArray(data?.choices) ? data.choices[0] : null
   const message = choice?.message || {}
-  // 多数免费模型强制 reasoning：content 为 null 表示 token 预算被思考耗尽，提示重试
-  const content = typeof message.content === 'string' ? message.content : ''
+  // 多数免费模型强制 reasoning：正文可能为空，但思考过程仍有价值，需原样回传前端。
+  const content = extractContent(message)
+  const reasoning = extractReasoning(message)
   await logUsage('openrouter', data?.model || model)
   return jsonBody({
     content,
+    reasoning,
     model: data?.model || model,
     finish_reason: choice?.finish_reason || null,
     usage: data?.usage

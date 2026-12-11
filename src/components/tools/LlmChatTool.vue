@@ -79,14 +79,21 @@
               <span class="llm-answer-model">{{ a.label }}</span>
               <span v-if="a.status === 'loading'" class="llm-tag llm-tag--wait">回答中</span>
               <span v-else-if="a.status === 'error'" class="llm-tag llm-tag--err">失败</span>
+              <span v-else-if="a.empty && a.reasoning" class="llm-tag llm-tag--think">仅思考</span>
               <span v-else-if="a.empty" class="llm-tag llm-tag--err">空回答</span>
               <span v-else class="llm-tag llm-tag--ok">完成</span>
             </div>
             <div class="llm-answer-body">
               <span v-if="a.status === 'loading'" class="llm-loading">生成中…</span>
               <span v-else-if="a.status === 'error'" class="llm-error">{{ a.error }}</span>
-              <span v-else-if="a.empty" class="llm-error">模型只输出了思考过程，未给出正文，请重试或换个模型。</span>
-              <span v-else class="llm-text">{{ a.content }}</span>
+              <template v-else>
+                <div v-if="a.reasoning" class="llm-reasoning">
+                  <div class="llm-reasoning-title">思考过程</div>
+                  <div class="llm-reasoning-text">{{ a.reasoning }}</div>
+                </div>
+                <span v-if="a.content" class="llm-text">{{ a.content }}</span>
+                <span v-else class="llm-error">模型未给出正文，请重试或换个模型。</span>
+              </template>
             </div>
             <div v-if="a.usage" class="llm-usage">tokens：{{ a.usage.total_tokens }}<span v-if="a.usage.cost !== undefined && a.usage.cost !== null"> · 费用 ${{ Number(a.usage.cost).toFixed(5) }}</span></div>
           </div>
@@ -243,6 +250,7 @@ async function askModel(id, q, contextMessages) {
       label: labelOf(id),
       status: 'done',
       content: data.content || '',
+      reasoning: data.reasoning || '',
       empty: !!data.empty,
       usage: data.usage || null,
       model: data.model,
@@ -259,7 +267,7 @@ async function send() {
   const ids = [...selected.value]
   const contextMessages = [...turns.value]
   // 先插入用户问题与每个模型的 loading 占位
-  const answers = ids.map((id) => ({ id, label: labelOf(id), status: 'loading', content: '', empty: false, usage: null }))
+  const answers = ids.map((id) => ({ id, label: labelOf(id), status: 'loading', content: '', reasoning: '', empty: false, usage: null }))
   history.value.push({ num: history.value.length + 1, q, answers })
   const turnIdx = history.value.length - 1
   question.value = ''
@@ -349,7 +357,11 @@ function clearAll() {
 .llm-tag--wait { color: #505a5f; border-color: #b1b4b6; background: #fff; }
 .llm-tag--ok { color: #00703c; border-color: #00703c; background: #fff; }
 .llm-tag--err { color: #d4351c; border-color: #d4351c; background: #fff; }
+.llm-tag--think { color: #1d70b8; border-color: #1d70b8; background: #fff; }
 .llm-answer-body { padding: 12px; flex: 1; min-height: 80px; }
+.llm-reasoning { border-left: 4px solid #1d70b8; background: #f8f8f8; padding: 8px 10px; margin: 0 0 12px; }
+.llm-reasoning-title { font-size: 12px; font-weight: 700; color: #1d70b8; margin-bottom: 6px; }
+.llm-reasoning-text { font-size: 13px; color: #505a5f; line-height: 1.6; white-space: pre-wrap; word-break: break-word; max-height: 320px; overflow-y: auto; }
 .llm-loading { font-size: 14px; color: #505a5f; }
 .llm-error { font-size: 14px; color: #d4351c; line-height: 1.5; }
 .llm-text { font-size: 15px; color: #0b0c0c; line-height: 1.7; white-space: pre-wrap; word-break: break-word; }

@@ -18,6 +18,7 @@
  */
 import { REQUESTY_API_KEY as FILE_KEY } from './_requesty_key.js'
 import { logUsage } from './_llm_log.js'
+import { extractContent, extractReasoning } from './_llm_reasoning.js'
 
 const REQUESTY_URL = 'https://router.requesty.ai/v1/chat/completions'
 // EdgeOne Pages 函数平台上限约 15-17s；单次请求留 13s，重试一次仍可能超过平台上限，
@@ -159,11 +160,13 @@ export async function onRequest(context) {
 
   const choice = Array.isArray(data?.choices) ? data.choices[0] : null
   const message = choice?.message || {}
-  const content = typeof message.content === 'string' ? message.content : ''
+  const content = extractContent(message)
+  const reasoning = extractReasoning(message)
   const usage = data?.usage
   await logUsage('requesty', data?.model || model)
   return jsonBody({
     content,
+    reasoning,
     model: data?.model || model,
     finish_reason: choice?.finish_reason || null,
     usage: usage ? { prompt_tokens: usage.prompt_tokens, completion_tokens: usage.completion_tokens, total_tokens: usage.total_tokens, cost: usage.cost } : null,
