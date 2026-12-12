@@ -139,6 +139,40 @@
             <div v-show="previewMode" class="ed-preview" v-html="renderedPreview"></div>
           </div>
           <div class="ed-word-count ed-word-count--bottom">正文：<strong>{{ contentWordCount }}</strong> 字</div>
+
+          <!-- 表格可视化编辑：正文里的 GFM 表格在此显示为真正的表格，可直接改单元格 -->
+          <div v-if="!previewMode && tableDrafts.length" class="ed-table-editor">
+            <div class="ed-ted-head">
+              <span class="ed-label">表格可视化修改（{{ tableDrafts.length }} 个）</span>
+              <span class="ed-ted-hint">直接改单元格，正文会自动同步；列宽随内容，发布后样式不变</span>
+            </div>
+            <div v-for="(t, ti) in tableDrafts" :key="ti" class="ed-ted-block">
+              <div class="ed-ted-bar">
+                <span>表格 {{ ti + 1 }} · {{ t.rows.length + 1 }} 行 × {{ t.header.length }} 列</span>
+                <span class="ed-ted-ops">
+                  <button type="button" @click="addTableRow(ti)">＋ 末行加一行</button>
+                  <button type="button" @click="removeTableRow(ti)" :disabled="!t.rows.length">－ 删末行</button>
+                </span>
+              </div>
+              <div class="ed-ted-scroll">
+                <table class="ed-ted-table">
+                  <thead><tr>
+                    <th v-for="(h, ci) in t.header" :key="'h' + ci">
+                      <input :value="h" @input="onTableCellInput(ti, -1, ci, $event)" aria-label="表头单元格" />
+                    </th>
+                  </tr></thead>
+                  <tbody>
+                    <tr v-for="(r, ri) in t.rows" :key="'r' + ri">
+                      <td v-for="(c, ci) in r" :key="'c' + ci">
+                        <input :value="c" @input="onTableCellInput(ti, ri, ci, $event)" aria-label="表格单元格" />
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
           <p class="ed-hint">提示：选中文字后点工具栏图标可快速加粗 / 加链接 / 对齐；两端对齐适用于全文或大段文字。</p>
         </div>
 
@@ -404,6 +438,8 @@ function scheduleAutoSave() {
 // 只在表单字段真正变化时触发；load() 回填服务器内容也算一次变化，
 // 但下面的 checkLocalDraft() 会在 load 之后比对，若一致则不提示恢复。
 watch(form, () => scheduleAutoSave(), { deep: true })
+// textarea 里手动增删/改写表格时，同步刷新下方可编辑网格（表格网格回写时有 applyingTableDraft 保护，不会循环）
+watch(() => form.value.content, () => refreshTableDrafts())
 
 function checkLocalDraft() {
   const d = readLocalDraft()
@@ -696,6 +732,107 @@ function htmlTableToMarkdown(html) {
   } catch {
     return ''
   }
+}
+
+/* ---- 表格可视化编辑：解析正文中的 GFM 表格块 → 可编辑网格 → 双向同步 ---- */
+// 与 markdown.js 的 splitTableRow / isTableDivider 保持同一套口径，确保「编辑网格」与「发布渲染」一致
+function splitMdRow(line) {
+  let s = (line == null ? '' : String(line)).trim()
+  if (s.startsWith('|')) s = s.slice(1)
+  if (s.endsWith('|') && !s.endsWith('\\|')) s = s.slice(0, -1)
+  const PH = '\u0001BAR\u0001'
+  s = s.replace(/\\\|/g, PH)
+  return s.split('|').map(c => c.trim().split(PH).join('|'))
+}
+function isMdDivider(line) {
+  if (typeof line !== 'string') return false
+  const cells = splitMdRow(line)
+  return cells.length > 0 && cells.every(c => /^:?-{3,}:?$/.test(c))
+}
+/** 解析正文中所有表格块，返回 {start,end,header,aligns,rows}，行号为 content.split('\n') 下标 */
+function parseTableBlocks(content) {
+  const lines = (content || '').split('\n')
+  const blocks = []
+  for (let i = 0; i < lines.length - 1; i++) {
+    const headerLine = lines[i]
+    if (typeof headerLine !== 'string' || !headerLine.includes('|') || isMdDivider(headerLine)) continue
+    const dividerLine = lines[i + 1]
+    if (!isMdDivider(dividerLine)) continue
+    const header = splitMdRow(headerLine)
+    const aligns = splitMdRow(dividerLine).map(c => {
+      const l = c.startsWith(':'), r = c.endsWith(':')
+      return l && r ? 'center' : r ? 'right' : l ? 'left' : ''
+    })
+    if (aligns.length !== header.length) continue
+    let end = i + 1
+    const rows = []
+    for (let j = i + 2; j < lines.length; j++) {
+      const row = lines[j]
+      if (typeof row !== 'string' || !row.includes('|') || isMdDivider(row)) break
+      if (/^\s*$/.test(row) || /^(#{1,4})\s|^\s*[-*+]\s|^\s*\d+\.\s|^>|^```|^:::|^<hr/.test(row)) break
+      const cells = splitMdRow(row)
+      const normalized = cells.slice(0, header.length)
+      if (cells.length > header.length) normalized[header.length - 1] = cells.slice(header.length - 1).join('|')
+      while (normalized.length < header.length) normalized.push('')
+      rows.push(normalized)
+      end = j
+    }
+    blocks.push({ start: i, end, header, aligns, rows })
+    i = end
+  }
+  return blocks
+}
+const tableDrafts = ref([]) // [{ header:[], aligns:[], rows:[[]] }] 按出现顺序，独立于正文流
+let applyingTableDraft = false // 防止表格回写触发 watch 再次解析、打断输入
+
+function refreshTableDrafts() {
+  if (applyingTableDraft) return
+  tableDrafts.value = parseTableBlocks(form.value.content).map(b => ({
+    header: [...b.header], aligns: [...b.aligns], rows: b.rows.map(r => [...r]),
+  }))
+}
+function buildTableLines(t) {
+  const esc = s => String(s == null ? '' : s).replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>')
+  const div = t.aligns.map(a => a === 'center' ? ':---:' : a === 'right' ? '---:' : a === 'left' ? ':---' : '---')
+  const lines = []
+  lines.push('| ' + t.header.map(esc).join(' | ') + ' |')
+  lines.push('| ' + div.join(' | ') + ' |')
+  t.rows.forEach(r => lines.push('| ' + r.map(esc).join(' | ') + ' |'))
+  return lines
+}
+function applyTableDrafts() {
+  if (applyingTableDraft) return
+  const blocks = parseTableBlocks(form.value.content)
+  // 结构已变（用户在 textarea 里手动增删了表格）→ 放弃本次，等 watch 重新解析，避免错行覆盖
+  if (blocks.length !== tableDrafts.value.length) return
+  const lines = form.value.content.split('\n')
+  for (let k = blocks.length - 1; k >= 0; k--) {
+    const b = blocks[k], t = tableDrafts.value[k]
+    lines.splice(b.start, b.end - b.start + 1, ...buildTableLines(t))
+  }
+  applyingTableDraft = true
+  form.value.content = lines.join('\n')
+  nextTick(() => { applyingTableDraft = false })
+}
+function onTableCellInput(ti, ri, ci, e) {
+  const t = tableDrafts.value[ti]
+  if (!t) return
+  const val = e.target.value
+  if (ri < 0) t.header[ci] = val
+  else if (t.rows[ri]) t.rows[ri][ci] = val
+  applyTableDrafts()
+}
+function addTableRow(ti) {
+  const t = tableDrafts.value[ti]
+  if (!t) return
+  t.rows.push(Array(t.header.length).fill(''))
+  applyTableDrafts()
+}
+function removeTableRow(ti) {
+  const t = tableDrafts.value[ti]
+  if (!t || !t.rows.length) return
+  t.rows.pop()
+  applyTableDrafts()
 }
 
 /**
@@ -1035,6 +1172,8 @@ async function pushToWechat() {
 onMounted(async () => {
   await load()
   checkLocalDraft()   // 回填完成后再检测本地草稿，避免回填内容触发的自动保存覆盖草稿
+  // 若恢复的是本地草稿（含表格），先按草稿内容刷新网格，再放开自动保存
+  refreshTableDrafts()
   initializing = false
   nextTick(resizeTextarea)
 })
@@ -1351,4 +1490,26 @@ onMounted(async () => {
 .ed-preview :deep(.align-justify) { text-align: justify; }
 .ed-preview :deep(.align-center img) { margin-left: auto; margin-right: auto; }
 .ed-preview :deep(.align-right img) { margin-left: auto; margin-right: 0; }
+
+/* ===== 表格可视化编辑（编辑态，直接改单元格写回 Markdown） gov.uk 方角细边框 ===== */
+.ed-table-editor { border: 1px solid var(--border); padding: 12px 14px; margin: 0 0 var(--space-md); }
+.ed-ted-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.ed-ted-hint { font-size: 12px; color: var(--text-secondary); }
+.ed-ted-block { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 10px; }
+.ed-ted-block:first-of-type { border-top: none; padding-top: 0; margin-top: 0; }
+.ed-ted-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--text-secondary); margin-bottom: 8px; }
+.ed-ted-ops { display: flex; gap: 6px; }
+.ed-ted-ops button { font-size: 12px; padding: 4px 8px; background: #fff; color: #1d70b8; border: 1px solid #1d70b8; cursor: pointer; }
+.ed-ted-ops button:hover:not(:disabled) { background: #eef6fc; }
+.ed-ted-ops button:disabled { color: var(--text-muted); border-color: var(--text-muted); cursor: not-allowed; }
+.ed-ted-scroll { width: 100%; overflow-x: auto; }
+.ed-ted-table { border-collapse: collapse; width: 100%; font-size: 14px; }
+.ed-ted-table th, .ed-ted-table td { border: 1px solid var(--border); padding: 0; }
+.ed-ted-table th { background: #f3f2f1; }
+.ed-ted-table input {
+  width: 100%; min-width: 90px; box-sizing: border-box; border: none; outline: none;
+  padding: 7px 9px; font: inherit; background: transparent; color: var(--text-primary);
+}
+.ed-ted-table th input { font-weight: 700; }
+.ed-ted-table input:focus { background: #fff; box-shadow: inset 0 0 0 2px #1d70b8; }
 </style>
