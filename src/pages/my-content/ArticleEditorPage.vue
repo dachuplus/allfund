@@ -122,58 +122,27 @@
               </select>
             </div>
             <div class="ed-tool-group ed-tool-group--mode">
-              <button class="ed-tool ed-tool--mode" type="button" :class="{active: !previewMode}" @click="previewMode=false">编辑</button>
-              <button class="ed-tool ed-tool--mode" type="button" :class="{active: previewMode}" @click="previewMode=true">预览</button>
+              <button class="ed-tool ed-tool--mode" type="button" :class="{active: editMode==='wysiwyg'}" @click="switchMode('wysiwyg')">所见即所得</button>
+              <button class="ed-tool ed-tool--mode" type="button" :class="{active: editMode==='source'}" @click="switchMode('source')">源码</button>
             </div>
             <input ref="fileInput" type="file" accept="image/*" style="display:none" @change="onFileChange" />
           </div>
 
           <div class="ed-word-count ed-word-count--top">正文：<strong>{{ contentWordCount }}</strong> 字</div>
           <div class="ed-editor-wrap">
-            <textarea v-show="!previewMode" ref="textarea" v-model="form.content" class="ed-textarea"
-              placeholder="支持 Markdown：# 标题、**粗体**、*斜体*、行内 `代码`、代码块用 ``` 包裹、> 引用、- 列表、[链接](url)、![图片](url)。粘贴多行代码会自动识别为代码块；悬停图标查看功能。"
+            <div v-show="editMode==='wysiwyg'" ref="wysiwyg" class="ed-wysiwyg" contenteditable="true" spellcheck="false"
+              data-placeholder="在这里直接写文章。粘贴表格会显示成真正的表格，可直接改单元格；点「源码」可查看 Markdown。"
+              @input="onWysiwygInput" @paste="onWysiwygPaste"></div>
+            <textarea v-show="editMode==='source'" ref="textarea" v-model="form.content" class="ed-textarea"
+              placeholder="Markdown 源码：# 标题、**粗体**、*斜体*、`代码`、``` 代码块、> 引用、- 列表、[链接](url)、![图片](url)。"
               @mousedown="onTextareaMouseDown"
               @mouseup="onTextareaResizeEnd"
               @touchend="onTextareaResizeEnd"
               @paste="onPaste"></textarea>
-            <div v-show="previewMode" class="ed-preview" v-html="renderedPreview"></div>
           </div>
           <div class="ed-word-count ed-word-count--bottom">正文：<strong>{{ contentWordCount }}</strong> 字</div>
 
-          <!-- 表格可视化编辑：正文里的 GFM 表格在此显示为真正的表格，可直接改单元格 -->
-          <div v-if="!previewMode && tableDrafts.length" class="ed-table-editor">
-            <div class="ed-ted-head">
-              <span class="ed-label">表格可视化修改（{{ tableDrafts.length }} 个）</span>
-              <span class="ed-ted-hint">直接改单元格，正文会自动同步；列宽随内容，发布后样式不变</span>
-            </div>
-            <div v-for="(t, ti) in tableDrafts" :key="ti" class="ed-ted-block">
-              <div class="ed-ted-bar">
-                <span>表格 {{ ti + 1 }} · {{ t.rows.length + 1 }} 行 × {{ t.header.length }} 列</span>
-                <span class="ed-ted-ops">
-                  <button type="button" @click="addTableRow(ti)">＋ 末行加一行</button>
-                  <button type="button" @click="removeTableRow(ti)" :disabled="!t.rows.length">－ 删末行</button>
-                </span>
-              </div>
-              <div class="ed-ted-scroll">
-                <table class="ed-ted-table">
-                  <thead><tr>
-                    <th v-for="(h, ci) in t.header" :key="'h' + ci">
-                      <input :value="h" @input="onTableCellInput(ti, -1, ci, $event)" aria-label="表头单元格" />
-                    </th>
-                  </tr></thead>
-                  <tbody>
-                    <tr v-for="(r, ri) in t.rows" :key="'r' + ri">
-                      <td v-for="(c, ci) in r" :key="'c' + ci">
-                        <input :value="c" @input="onTableCellInput(ti, ri, ci, $event)" aria-label="表格单元格" />
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-
-          <p class="ed-hint">提示：选中文字后点工具栏图标可快速加粗 / 加链接 / 对齐；两端对齐适用于全文或大段文字。</p>
+          <p class="ed-hint">提示：正文默认所见即所得，粘贴表格会直接显示成表格、可直接改单元格；点「源码」可查看或修改 Markdown。选中文字后点工具栏图标可加粗 / 加链接 / 对齐。</p>
         </div>
 
         <div v-if="complianceHits.length" class="ed-compliance">
@@ -263,7 +232,8 @@ import {
   getArticle, createArticle, updateArticle, uploadArticleImage, checkCompliance,
 } from '../../api/articles'
 import { toast } from '../../composables/useToast'
-import { renderMarkdown } from '../../utils/markdown'
+import { renderMarkdown, escapeHtml } from '../../utils/markdown'
+import { htmlToMarkdown, sanitizePastedHtml } from '../../utils/htmlToMarkdown'
 
 const { isOwner } = useAuth()
 const route = useRoute()
@@ -275,8 +245,9 @@ const isEdit = computed(() => !!route.params.id)
 const canManageContent = computed(() => isOwner.value)
 const fileInput = ref(null)
 const textarea = ref(null)
-const previewMode = ref(false)
-const renderedPreview = computed(() => renderMarkdown(form.value.content || ''))
+const wysiwyg = ref(null)
+const editMode = ref('wysiwyg') // 'wysiwyg' | 'source'
+let syncingWysiwyg = false
 const lastUploadedUrl = ref('')
 const complianceHits = ref([])
 const errorMsg = ref('')
@@ -310,7 +281,7 @@ function ensureEditorMirror() {
 
 function resizeTextarea() {
   const ta = textarea.value
-  if (!ta || previewMode.value) return
+  if (!ta || editMode.value !== 'source') return
   const mirror = ensureEditorMirror()
   const cs = getComputedStyle(ta)
   const paddingX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight)
@@ -360,8 +331,114 @@ function onTextareaResizeEnd() {
   editorHeightBeforeDrag = null
 }
 
-watch(() => form.value.content, () => nextTick(resizeTextarea))
-watch(previewMode, (val) => { if (!val) nextTick(resizeTextarea) })
+/* ---- 所见即所得编辑区：Markdown → HTML 渲染；HTML → Markdown 回写 ---- */
+function syncWysiwygFromMarkdown() {
+  const el = wysiwyg.value
+  if (!el || syncingWysiwyg) return
+  syncingWysiwyg = true
+  el.innerHTML = renderMarkdown(form.value.content || '') || ''
+  syncingWysiwyg = false
+}
+
+function onWysiwygInput() {
+  if (syncingWysiwyg || !wysiwyg.value) return
+  form.value.content = htmlToMarkdown(wysiwyg.value.innerHTML)
+}
+
+function switchMode(next) {
+  if (next === editMode.value) return
+  if (next === 'source') {
+    onWysiwygInput()
+    editMode.value = next
+    nextTick(resizeTextarea)
+  } else {
+    editMode.value = next
+    nextTick(syncWysiwygFromMarkdown)
+  }
+}
+
+function focusWysiwyg() {
+  if (wysiwyg.value) wysiwyg.value.focus()
+}
+
+function execRich(cmd, value) {
+  if (!wysiwyg.value) return
+  focusWysiwyg()
+  try { document.execCommand(cmd, false, value) } catch (_) { /* 老浏览器不支持时忽略 */ }
+  onWysiwygInput()
+}
+
+function insertRichHtml(html) {
+  if (!wysiwyg.value) return
+  focusWysiwyg()
+  try {
+    document.execCommand('insertHTML', false, html)
+  } catch (_) {
+    wysiwyg.value.innerHTML += html
+  }
+  nextTick(() => {
+    onWysiwygInput()
+    syncWysiwygFromMarkdown()
+    placeCaretAtEnd()
+  })
+}
+
+function placeCaretAtEnd() {
+  const el = wysiwyg.value
+  if (!el) return
+  try {
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    range.collapse(false)
+    const sel = window.getSelection()
+    sel.removeAllRanges()
+    sel.addRange(range)
+  } catch (_) { /* 选区 API 受限时忽略 */ }
+}
+
+function currentBlockElement() {
+  const sel = typeof window.getSelection === 'function' ? window.getSelection() : null
+  let node = sel && sel.anchorNode
+  while (node && node !== wysiwyg.value) {
+    if (node.nodeType === 1 && /^(P|DIV|H[1-4]|BLOCKQUOTE|LI)$/.test(node.nodeName || '')) return node
+    node = node.parentNode
+  }
+  return null
+}
+
+function applyRichBlockStyle(prop, value) {
+  const el = currentBlockElement()
+  const cssProp = prop === 'line-height' ? 'lineHeight' : 'marginBottom'
+  if (el) {
+    el.style[cssProp] = value
+    onWysiwygInput()
+    return
+  }
+  insertRichHtml('<div style="' + prop + ':' + value + '">文字</div>')
+}
+
+function onWysiwygPaste(e) {
+  const html = e.clipboardData ? e.clipboardData.getData('text/html') : ''
+  if (!html) return // 纯文本交给浏览器默认粘贴
+  e.preventDefault()
+  const clean = sanitizePastedHtml(html)
+  if (!wysiwyg.value) return
+  focusWysiwyg()
+  try {
+    document.execCommand('insertHTML', false, clean)
+  } catch (_) {
+    wysiwyg.value.innerHTML += clean
+  }
+  nextTick(() => {
+    form.value.content = htmlToMarkdown(wysiwyg.value.innerHTML)
+    syncWysiwygFromMarkdown()
+    placeCaretAtEnd()
+  })
+}
+
+watch(() => form.value.content, () => {
+  if (editMode.value === 'source') nextTick(resizeTextarea)
+})
 
 /* ---- 本地自动保存草稿（localStorage，不依赖登录/网络，防忘记保存丢失） ---- */
 const DRAFT_KEY = 'allfund_article_draft_v1'
@@ -438,8 +515,6 @@ function scheduleAutoSave() {
 // 只在表单字段真正变化时触发；load() 回填服务器内容也算一次变化，
 // 但下面的 checkLocalDraft() 会在 load 之后比对，若一致则不提示恢复。
 watch(form, () => scheduleAutoSave(), { deep: true })
-// textarea 里手动增删/改写表格时，同步刷新下方可编辑网格（表格网格回写时有 applyingTableDraft 保护，不会循环）
-watch(() => form.value.content, () => refreshTableDrafts())
 
 function checkLocalDraft() {
   const d = readLocalDraft()
@@ -463,7 +538,10 @@ function restoreDraft() {
   autoSavedAt.value = d.savedAt || Date.now()
   autoSaveState.value = 'saved'
   toast('已恢复本机草稿', 'success')
-  nextTick(resizeTextarea)
+  nextTick(() => {
+    syncWysiwygFromMarkdown()
+    resizeTextarea()
+  })
 }
 
 function discardDraft() {
@@ -597,6 +675,10 @@ async function onFileChange(e) {
     const { url } = await uploadArticleImage(file)
     lastUploadedUrl.value = url
     form.value.content += `\n![${file.name}](${url})\n`
+    nextTick(() => {
+      syncWysiwygFromMarkdown()
+      resizeTextarea()
+    })
     toast('图片已上传并插入', 'success')
   } catch (err) {
     toast('上传失败：' + (err.message || err), 'error')
@@ -610,6 +692,16 @@ function insertImage() {
 
 // —— Markdown 格式工具栏：基于 textarea 选区插入语法 ——
 function applyWrap(before, after, placeholder) {
+  if (editMode.value === 'wysiwyg') {
+    if (before === '**' && after === '**') return execRich('bold')
+    if (before === '*' && after === '*') return execRich('italic')
+    if (before === '[') {
+      const url = window.prompt('链接地址', 'https://')
+      if (!url) return
+      return execRich('createLink', url)
+    }
+    return
+  }
   const ta = textarea.value
   if (!ta) return
   const start = ta.selectionStart
@@ -626,6 +718,18 @@ function applyWrap(before, after, placeholder) {
 }
 
 function applyLinePrefix(prefix) {
+  if (editMode.value === 'wysiwyg') {
+    const richMap = {
+      '## ': ['formatBlock', 'h2'],
+      '### ': ['formatBlock', 'h3'],
+      '> ': ['formatBlock', 'blockquote'],
+      '- ': ['insertUnorderedList', null],
+      '1. ': ['insertOrderedList', null],
+    }
+    const cmd = richMap[prefix]
+    if (cmd) execRich(cmd[0], cmd[1])
+    return
+  }
   const ta = textarea.value
   if (!ta) return
   const start = ta.selectionStart
@@ -639,6 +743,10 @@ function applyLinePrefix(prefix) {
 }
 
 function applyBlock(text) {
+  if (editMode.value === 'wysiwyg') {
+    if (text === '---') insertRichHtml('<hr />')
+    return
+  }
   const ta = textarea.value
   if (!ta) return
   const start = ta.selectionStart
@@ -654,6 +762,13 @@ function applyBlock(text) {
 }
 
 function applyAlign(align) {
+  if (editMode.value === 'wysiwyg') {
+    const richCmd = {
+      left: 'justifyLeft', center: 'justifyCenter', right: 'justifyRight', justify: 'justifyFull',
+    }[align]
+    if (richCmd) execRich(richCmd)
+    return
+  }
   const ta = textarea.value
   if (!ta) return
   const start = ta.selectionStart
@@ -676,6 +791,12 @@ function applyAlign(align) {
 
 /** 代码块：将选区（或占位文字）用 ``` 围栏包裹 */
 function applyCodeBlock() {
+  if (editMode.value === 'wysiwyg') {
+    const sel = typeof window.getSelection === 'function' ? window.getSelection() : null
+    const code = (sel && !sel.isCollapsed && sel.toString()) || '在此粘贴代码'
+    insertRichHtml('<pre><code>' + escapeHtml(code) + '</code></pre>')
+    return
+  }
   const ta = textarea.value
   if (!ta) return
   const start = ta.selectionStart
@@ -732,107 +853,6 @@ function htmlTableToMarkdown(html) {
   } catch {
     return ''
   }
-}
-
-/* ---- 表格可视化编辑：解析正文中的 GFM 表格块 → 可编辑网格 → 双向同步 ---- */
-// 与 markdown.js 的 splitTableRow / isTableDivider 保持同一套口径，确保「编辑网格」与「发布渲染」一致
-function splitMdRow(line) {
-  let s = (line == null ? '' : String(line)).trim()
-  if (s.startsWith('|')) s = s.slice(1)
-  if (s.endsWith('|') && !s.endsWith('\\|')) s = s.slice(0, -1)
-  const PH = '\u0001BAR\u0001'
-  s = s.replace(/\\\|/g, PH)
-  return s.split('|').map(c => c.trim().split(PH).join('|'))
-}
-function isMdDivider(line) {
-  if (typeof line !== 'string') return false
-  const cells = splitMdRow(line)
-  return cells.length > 0 && cells.every(c => /^:?-{3,}:?$/.test(c))
-}
-/** 解析正文中所有表格块，返回 {start,end,header,aligns,rows}，行号为 content.split('\n') 下标 */
-function parseTableBlocks(content) {
-  const lines = (content || '').split('\n')
-  const blocks = []
-  for (let i = 0; i < lines.length - 1; i++) {
-    const headerLine = lines[i]
-    if (typeof headerLine !== 'string' || !headerLine.includes('|') || isMdDivider(headerLine)) continue
-    const dividerLine = lines[i + 1]
-    if (!isMdDivider(dividerLine)) continue
-    const header = splitMdRow(headerLine)
-    const aligns = splitMdRow(dividerLine).map(c => {
-      const l = c.startsWith(':'), r = c.endsWith(':')
-      return l && r ? 'center' : r ? 'right' : l ? 'left' : ''
-    })
-    if (aligns.length !== header.length) continue
-    let end = i + 1
-    const rows = []
-    for (let j = i + 2; j < lines.length; j++) {
-      const row = lines[j]
-      if (typeof row !== 'string' || !row.includes('|') || isMdDivider(row)) break
-      if (/^\s*$/.test(row) || /^(#{1,4})\s|^\s*[-*+]\s|^\s*\d+\.\s|^>|^```|^:::|^<hr/.test(row)) break
-      const cells = splitMdRow(row)
-      const normalized = cells.slice(0, header.length)
-      if (cells.length > header.length) normalized[header.length - 1] = cells.slice(header.length - 1).join('|')
-      while (normalized.length < header.length) normalized.push('')
-      rows.push(normalized)
-      end = j
-    }
-    blocks.push({ start: i, end, header, aligns, rows })
-    i = end
-  }
-  return blocks
-}
-const tableDrafts = ref([]) // [{ header:[], aligns:[], rows:[[]] }] 按出现顺序，独立于正文流
-let applyingTableDraft = false // 防止表格回写触发 watch 再次解析、打断输入
-
-function refreshTableDrafts() {
-  if (applyingTableDraft) return
-  tableDrafts.value = parseTableBlocks(form.value.content).map(b => ({
-    header: [...b.header], aligns: [...b.aligns], rows: b.rows.map(r => [...r]),
-  }))
-}
-function buildTableLines(t) {
-  const esc = s => String(s == null ? '' : s).replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>')
-  const div = t.aligns.map(a => a === 'center' ? ':---:' : a === 'right' ? '---:' : a === 'left' ? ':---' : '---')
-  const lines = []
-  lines.push('| ' + t.header.map(esc).join(' | ') + ' |')
-  lines.push('| ' + div.join(' | ') + ' |')
-  t.rows.forEach(r => lines.push('| ' + r.map(esc).join(' | ') + ' |'))
-  return lines
-}
-function applyTableDrafts() {
-  if (applyingTableDraft) return
-  const blocks = parseTableBlocks(form.value.content)
-  // 结构已变（用户在 textarea 里手动增删了表格）→ 放弃本次，等 watch 重新解析，避免错行覆盖
-  if (blocks.length !== tableDrafts.value.length) return
-  const lines = form.value.content.split('\n')
-  for (let k = blocks.length - 1; k >= 0; k--) {
-    const b = blocks[k], t = tableDrafts.value[k]
-    lines.splice(b.start, b.end - b.start + 1, ...buildTableLines(t))
-  }
-  applyingTableDraft = true
-  form.value.content = lines.join('\n')
-  nextTick(() => { applyingTableDraft = false })
-}
-function onTableCellInput(ti, ri, ci, e) {
-  const t = tableDrafts.value[ti]
-  if (!t) return
-  const val = e.target.value
-  if (ri < 0) t.header[ci] = val
-  else if (t.rows[ri]) t.rows[ri][ci] = val
-  applyTableDrafts()
-}
-function addTableRow(ti) {
-  const t = tableDrafts.value[ti]
-  if (!t) return
-  t.rows.push(Array(t.header.length).fill(''))
-  applyTableDrafts()
-}
-function removeTableRow(ti) {
-  const t = tableDrafts.value[ti]
-  if (!t || !t.rows.length) return
-  t.rows.pop()
-  applyTableDrafts()
 }
 
 /**
@@ -916,6 +936,10 @@ function styleObjToStr(obj) {
  * 若该范围已是 :::style 块，则就地合并，避免嵌套。
  */
 function applyBlockStyle(prop, value) {
+  if (editMode.value === 'wysiwyg') {
+    applyRichBlockStyle(prop, value)
+    return
+  }
   const ta = textarea.value
   if (!ta) return
   const val = form.value.content
@@ -952,6 +976,12 @@ function applyBlockStyle(prop, value) {
 
 /** 字号：有选区 → 行内 [[fs:..]]；无选区 → 块级 :::style font-size */
 function applyFontSize(size) {
+  if (editMode.value === 'wysiwyg') {
+    const sel = typeof window.getSelection === 'function' ? window.getSelection() : null
+    const text = (sel && !sel.isCollapsed && sel.toString()) || '文字'
+    insertRichHtml('<span style="font-size:' + size + '">' + escapeHtml(text) + '</span>')
+    return
+  }
   const ta = textarea.value
   if (!ta) return
   const start = ta.selectionStart
@@ -1172,10 +1202,11 @@ async function pushToWechat() {
 onMounted(async () => {
   await load()
   checkLocalDraft()   // 回填完成后再检测本地草稿，避免回填内容触发的自动保存覆盖草稿
-  // 若恢复的是本地草稿（含表格），先按草稿内容刷新网格，再放开自动保存
-  refreshTableDrafts()
   initializing = false
-  nextTick(resizeTextarea)
+  nextTick(() => {
+    syncWysiwygFromMarkdown()
+    resizeTextarea()
+  })
 })
 </script>
 
@@ -1334,9 +1365,8 @@ onMounted(async () => {
   overflow: auto;
 }
 .ed-textarea:focus { outline: 3px solid #ffdd00; border-color: #1d70b8; }
-.ed-preview {
+.ed-wysiwyg {
   border: 2px solid #b1b4b6;
-  border-top: none;
   padding: 14px 16px;
   min-height: 360px;
   font-size: 17px;
@@ -1346,7 +1376,10 @@ onMounted(async () => {
   color: var(--text-primary);
   word-break: break-word;
   background: #fff;
+  outline: none;
 }
+.ed-wysiwyg:focus { outline: 3px solid #ffdd00; border-color: #1d70b8; }
+.ed-wysiwyg:empty::before { content: attr(data-placeholder); color: var(--text-muted); }
 .ed-word-count { font-size: 13px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .ed-word-count strong { color: var(--brand); font-size: 14px; }
 .ed-word-count--top { margin-bottom: 6px; }
@@ -1437,36 +1470,36 @@ onMounted(async () => {
 .ed-btn--pub:hover:not(:disabled) { background: #003078; }
 
 /* 预览区 Markdown 渲染样式（与文章详情保持一致） */
-.ed-preview :deep(h1),
-.ed-preview :deep(h2),
-.ed-preview :deep(h3),
-.ed-preview :deep(h4) {
+.ed-wysiwyg :deep(h1),
+.ed-wysiwyg :deep(h2),
+.ed-wysiwyg :deep(h3),
+.ed-wysiwyg :deep(h4) {
   color: var(--text-primary);
   margin: 18px 0 8px;
   line-height: 1.4;
 }
-.ed-preview :deep(h1) { font-size: 22px; }
-.ed-preview :deep(h2) { font-size: 20px; }
-.ed-preview :deep(h3) { font-size: 18px; }
-.ed-preview :deep(p) { margin: 0 0 24px; }
-.ed-preview :deep(ul),
-.ed-preview :deep(ol) { padding-left: 24px; margin: 0 0 12px; }
-.ed-preview :deep(li) { margin-bottom: 6px; }
-.ed-preview :deep(a) { color: #1d70b8; }
-.ed-preview :deep(blockquote) {
+.ed-wysiwyg :deep(h1) { font-size: 22px; }
+.ed-wysiwyg :deep(h2) { font-size: 20px; }
+.ed-wysiwyg :deep(h3) { font-size: 18px; }
+.ed-wysiwyg :deep(p) { margin: 0 0 24px; }
+.ed-wysiwyg :deep(ul),
+.ed-wysiwyg :deep(ol) { padding-left: 24px; margin: 0 0 12px; }
+.ed-wysiwyg :deep(li) { margin-bottom: 6px; }
+.ed-wysiwyg :deep(a) { color: #1d70b8; }
+.ed-wysiwyg :deep(blockquote) {
   border-left: 4px solid #b1b4b6;
   margin: 0 0 12px;
   padding: 4px 14px;
   color: var(--text-secondary);
   background: #f3f2f1;
 }
-.ed-preview :deep(code) {
+.ed-wysiwyg :deep(code) {
   background: #f3f2f1;
   padding: 1px 5px;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 14px;
 }
-.ed-preview :deep(pre) {
+.ed-wysiwyg :deep(pre) {
   background: #0b0c0c;
   color: #fff;
   padding: 12px 14px;
@@ -1474,42 +1507,20 @@ onMounted(async () => {
   margin: 0 0 12px;
   white-space: pre;
 }
-.ed-preview :deep(pre code) { background: transparent; color: #fff; padding: 0; white-space: pre; }
-.ed-preview :deep(img) { max-width: 100%; display: block; margin: 12px 0; }
-.ed-preview :deep(hr) { border: none; border-top: 1px solid var(--border); margin: 24px 0; }
+.ed-wysiwyg :deep(pre code) { background: transparent; color: #fff; padding: 0; white-space: pre; }
+.ed-wysiwyg :deep(img) { max-width: 100%; display: block; margin: 12px 0; }
+.ed-wysiwyg :deep(hr) { border: none; border-top: 1px solid var(--border); margin: 24px 0; }
 /* GFM 表格：方角、细边框、表头浅灰底（gov.uk 风格，无圆角/阴影） */
-.ed-preview :deep(table) { width: 100%; border-collapse: collapse; margin: 0 0 var(--space-md); font-size: 15px; }
-.ed-preview :deep(th),
-.ed-preview :deep(td) { border: 1px solid var(--border); padding: 8px 10px; text-align: left; vertical-align: top; }
-.ed-preview :deep(th) { background: #f3f2f1; font-weight: 700; }
-.ed-preview :deep(.table-scroll) { width: 100%; overflow-x: auto; margin: 0 0 var(--space-md); }
-.ed-preview :deep(.table-scroll table) { margin: 0; min-width: 480px; }
-.ed-preview :deep(.align-left) { text-align: left; }
-.ed-preview :deep(.align-center) { text-align: center; }
-.ed-preview :deep(.align-right) { text-align: right; }
-.ed-preview :deep(.align-justify) { text-align: justify; }
-.ed-preview :deep(.align-center img) { margin-left: auto; margin-right: auto; }
-.ed-preview :deep(.align-right img) { margin-left: auto; margin-right: 0; }
-
-/* ===== 表格可视化编辑（编辑态，直接改单元格写回 Markdown） gov.uk 方角细边框 ===== */
-.ed-table-editor { border: 1px solid var(--border); padding: 12px 14px; margin: 0 0 var(--space-md); }
-.ed-ted-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
-.ed-ted-hint { font-size: 12px; color: var(--text-secondary); }
-.ed-ted-block { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 10px; }
-.ed-ted-block:first-of-type { border-top: none; padding-top: 0; margin-top: 0; }
-.ed-ted-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--text-secondary); margin-bottom: 8px; }
-.ed-ted-ops { display: flex; gap: 6px; }
-.ed-ted-ops button { font-size: 12px; padding: 4px 8px; background: #fff; color: #1d70b8; border: 1px solid #1d70b8; cursor: pointer; }
-.ed-ted-ops button:hover:not(:disabled) { background: #eef6fc; }
-.ed-ted-ops button:disabled { color: var(--text-muted); border-color: var(--text-muted); cursor: not-allowed; }
-.ed-ted-scroll { width: 100%; overflow-x: auto; }
-.ed-ted-table { border-collapse: collapse; width: 100%; font-size: 14px; }
-.ed-ted-table th, .ed-ted-table td { border: 1px solid var(--border); padding: 0; }
-.ed-ted-table th { background: #f3f2f1; }
-.ed-ted-table input {
-  width: 100%; min-width: 90px; box-sizing: border-box; border: none; outline: none;
-  padding: 7px 9px; font: inherit; background: transparent; color: var(--text-primary);
-}
-.ed-ted-table th input { font-weight: 700; }
-.ed-ted-table input:focus { background: #fff; box-shadow: inset 0 0 0 2px #1d70b8; }
+.ed-wysiwyg :deep(table) { width: 100%; border-collapse: collapse; margin: 0 0 var(--space-md); font-size: 15px; }
+.ed-wysiwyg :deep(th),
+.ed-wysiwyg :deep(td) { border: 1px solid var(--border); padding: 8px 10px; text-align: left; vertical-align: top; }
+.ed-wysiwyg :deep(th) { background: #f3f2f1; font-weight: 700; }
+.ed-wysiwyg :deep(.table-scroll) { width: 100%; overflow-x: auto; margin: 0 0 var(--space-md); }
+.ed-wysiwyg :deep(.table-scroll table) { margin: 0; min-width: 480px; }
+.ed-wysiwyg :deep(.align-left) { text-align: left; }
+.ed-wysiwyg :deep(.align-center) { text-align: center; }
+.ed-wysiwyg :deep(.align-right) { text-align: right; }
+.ed-wysiwyg :deep(.align-justify) { text-align: justify; }
+.ed-wysiwyg :deep(.align-center img) { margin-left: auto; margin-right: auto; }
+.ed-wysiwyg :deep(.align-right img) { margin-left: auto; margin-right: 0; }
 </style>

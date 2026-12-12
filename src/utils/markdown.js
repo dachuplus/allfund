@@ -219,10 +219,10 @@ function renderBlockContent(lines) {
       html += '<hr />'
       continue
     }
-    // 引用
-    if (/^>\s?/.test(line)) {
+    // 引用（escapeHtml 会把 > 变成 &gt;，两种都要认）
+    if (/^(?:>|&gt;)\s?/.test(line)) {
       flushPara(); closeList()
-      html += '<blockquote>' + renderInline(line.replace(/^>\s?/, '')) + '</blockquote>'
+      html += '<blockquote>' + renderInline(line.replace(/^(?:>|&gt;)\s?/, '')) + '</blockquote>'
       continue
     }
     // 无序列表
@@ -383,11 +383,11 @@ export function renderMarkdown(md) {
       continue
     }
 
-    // 引用
-    if (/^>\s?/.test(line)) {
+    // 引用（escapeHtml 会把 > 变成 &gt;，两种都要认）
+    if (/^(?:>|&gt;)\s?/.test(line)) {
       flushPara()
       closeList()
-      html += '<blockquote>' + renderInline(line.replace(/^>\s?/, '')) + '</blockquote>'
+      html += '<blockquote>' + renderInline(line.replace(/^(?:>|&gt;)\s?/, '')) + '</blockquote>'
       continue
     }
 
