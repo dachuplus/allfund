@@ -241,8 +241,8 @@ const routes = [
     meta: {
       tab: 'blog',
       feature: 'content-blog',
-      title: '文章 · 写写文章',
-      description: 'ALLFUND-文章：写写文章，分享研究文章与内容记录，仅代表个人观点，不构成投资建议。',
+      title: '文章',
+      description: 'ALLFUND-文章：分享研究文章与内容记录，仅代表个人观点，不构成投资建议。',
       keywords: 'ALLFUND,文章,写文章,研究文章'
     }
   },

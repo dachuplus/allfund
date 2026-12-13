@@ -240,6 +240,12 @@
               <td><span class="version-current">当前线上</span></td>
             </tr>
             <tr>
+              <td>v4.2.5</td>
+              <td>2026-12-12</td>
+              <td><code>9fc0a789</code></td>
+              <td><span class="version-history">历史版本（文章编辑器改为整篇所见即所得）</span></td>
+            </tr>
+            <tr>
               <td>v4.2.4</td>
               <td>2026-12-12</td>
               <td><code>bf091edf</code></td>
