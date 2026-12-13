@@ -121,6 +121,9 @@
                 <option value="32px">32</option>
               </select>
             </div>
+            <div class="ed-tool-group">
+              <button class="ed-tool" type="button" title="清除格式：选中文字只清选中部分；未选中则清整篇" @click="clearFormatting">清除格式</button>
+            </div>
             <div class="ed-tool-group ed-tool-group--mode">
               <button class="ed-tool ed-tool--mode" type="button" :class="{active: editMode==='wysiwyg'}" @click="switchMode('wysiwyg')">所见即所得</button>
               <button class="ed-tool ed-tool--mode" type="button" :class="{active: editMode==='source'}" @click="switchMode('source')">源码</button>
@@ -142,7 +145,7 @@
           </div>
           <div class="ed-word-count ed-word-count--bottom">正文：<strong>{{ contentWordCount }}</strong> 字</div>
 
-          <p class="ed-hint">提示：正文默认所见即所得，粘贴表格会直接显示成表格、可直接改单元格；点「源码」可查看或修改 Markdown。选中文字后点工具栏图标可加粗 / 加链接 / 对齐。</p>
+          <p class="ed-hint">提示：正文默认所见即所得，粘贴表格会直接显示成表格、可直接改单元格；外来文字格式太乱时，选中后点「清除格式」（不选中则清整篇）。点「源码」可查看或修改 Markdown。</p>
         </div>
 
         <div v-if="complianceHits.length" class="ed-compliance">
@@ -434,6 +437,77 @@ function onWysiwygPaste(e) {
     syncWysiwygFromMarkdown()
     placeCaretAtEnd()
   })
+}
+
+function normalizePlainText(text) {
+  return String(text || '')
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((l) => l.replace(/[ \t]+$/, ''))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
+function plainTextFragment(text) {
+  const frag = document.createDocumentFragment()
+  const lines = normalizePlainText(text).split('\n')
+  lines.forEach((line, i) => {
+    if (i) frag.appendChild(document.createElement('br'))
+    if (line) frag.appendChild(document.createTextNode(line))
+  })
+  return frag
+}
+
+function stripMarkdownFormatting(md) {
+  let s = String(md || '').replace(/\r\n?/g, '\n')
+  // 容器与块级标记：只去掉标记，保留文字内容（表格语法原样保留）
+  s = s.replace(/^:::\s*(?:left|center|right|justify)\s*$/gm, '')
+  s = s.replace(/^:::\s*style\s+.*$/gm, '')
+  s = s.replace(/^:::\s*$/gm, '')
+  s = s.replace(/^```.*$/gm, '')
+  s = s.replace(/^(#{1,4})\s+/gm, '')
+  s = s.replace(/^>\s?/gm, '')
+  s = s.replace(/^\s*[-*+]\s+/gm, '')
+  s = s.replace(/^\s*\d+\.\s+/gm, '')
+  // 行内标记：链接/图片保留文字，粗斜体/行内代码/字号标记去掉壳
+  s = s.replace(/\[\[fs:[^\]]+\]\]([\s\S]*?)\[\[\/fs\]\]/g, '$1')
+  s = s.replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+  s = s.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+  s = s.replace(/\*\*([^*]+)\*\*/g, '$1')
+  s = s.replace(/__([^_]+)__/g, '$1')
+  s = s.replace(/(^|[^*])\*([^*]+)\*(?!\*)/g, '$1$2')
+  s = s.replace(/(^|[^_])_([^_]+)_(?!_)/g, '$1$2')
+  s = s.replace(/`([^`]+)`/g, '$1')
+  return normalizePlainText(s)
+}
+
+/** 清除格式：有选中只清选中，没选中清整篇；保留段落换行 */
+function clearFormatting() {
+  if (editMode.value === 'wysiwyg') {
+    const el = wysiwyg.value
+    if (!el) return
+    const sel = typeof window.getSelection === 'function' ? window.getSelection() : null
+    if (sel && sel.rangeCount && !sel.isCollapsed && sel.anchorNode && el.contains(sel.anchorNode)) {
+      const plain = sel.toString()
+      const range = sel.getRangeAt(0)
+      range.deleteContents()
+      range.insertNode(plainTextFragment(plain))
+      sel.removeAllRanges()
+      onWysiwygInput()
+      syncWysiwygFromMarkdown()
+      placeCaretAtEnd()
+    } else {
+      form.value.content = normalizePlainText(el.innerText || el.textContent || '')
+      nextTick(() => {
+        syncWysiwygFromMarkdown()
+        placeCaretAtEnd()
+      })
+    }
+    return
+  }
+  form.value.content = stripMarkdownFormatting(form.value.content)
+  nextTick(resizeTextarea)
 }
 
 watch(() => form.value.content, () => {
