@@ -1,0 +1,52 @@
+name: 应用 Supabase 减负索引（一次性，幂等）
+
+# 2026-12-14 DB 卡死复盘配套：补齐 statement timeout 日志里出现的三个高频查询索引。
+# 只含 CREATE INDEX IF NOT EXISTS + ANALYZE，不写业务数据、不经 staging，随时可重复执行。
+# 本地没有可用的 Management API token，因此提供手动触发入口；在 Actions 页点 Run workflow 一次即可。
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SUPABASE_MGMT_TOKEN: ${{ secrets.SUPABASE_MGMT_TOKEN }}
+      SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 执行幂等 DDL
+        run: |
+          python3 - <<'PY'
+          import json, os, sys, urllib.request, urllib.error
+
+          token = os.environ.get('SUPABASE_MGMT_TOKEN', '').strip()
+          ref = os.environ.get('SUPABASE_PROJECT_REF', 'tqhtegazxykkqfcpejky').strip()
+          if not token:
+              sys.exit('缺少 SUPABASE_MGMT_TOKEN secret')
+
+          sql = open('scripts/supabase_resilience_indexes.sql', encoding='utf-8').read()
+          statements = [s.strip() for s in sql.split(';') if s.strip() and any(
+              line.strip() and not line.strip().startswith('--') for line in s.splitlines())]
+
+          url = f'https://api.supabase.com/v1/projects/{ref}/database/query'
+          for i, stmt in enumerate(statements, 1):
+              body = json.dumps({'query': stmt + ';'}).encode()
+              req = urllib.request.Request(url, data=body, method='POST', headers={
+                  'Authorization': 'Bearer ' + token,
+                  'Content-Type': 'application/json',
+                  'Accept': 'application/json',
+              })
+              try:
+                  with urllib.request.urlopen(req, timeout=90) as r:
+                      print(f'[{i}/{len(statements)}] HTTP {r.status}: {r.read().decode()[:300]}')
+              except urllib.error.HTTPError as e:
+                  sys.exit(f'[{i}/{len(statements)}] 失败 HTTP {e.code}: {e.read().decode()[:300]}')
+          print('索引应用完成')
+          PY
