@@ -30,6 +30,30 @@ const CACHE_TTL_MS = 5 * 60 * 1000
 const CACHE_MAX = 500
 const COUNT_CACHE = new Map()
 
+// 2026-12-14：单次计数会发 30+ 次上游探针，库卡死时多个实例同时重试会瞬间打满连接池。
+// 这里在边缘函数实例内做「连续 4 次上游失败 → 30s 内直接降级不回源」的熔断。
+// 注意：EdgeOne 每个实例独立，内存熔断不是全局的，但能压住单实例连续打库；
+// 真正的全局兜底靠 /api/fs-count 的 CDN 缓存 + 前端不再重试 + DB 真实 SQL 自愈。
+let upstreamFailures = 0
+let breakerOpenUntil = 0
+
+function breakerActive() {
+  return Date.now() < breakerOpenUntil
+}
+
+function recordUpstreamFailure() {
+  upstreamFailures += 1
+  if (upstreamFailures >= 4) {
+    breakerOpenUntil = Date.now() + 30 * 1000
+    upstreamFailures = 0
+  }
+}
+
+function recordUpstreamSuccess() {
+  upstreamFailures = 0
+  breakerOpenUntil = 0
+}
+
 function cacheGet(key) {
   const hit = COUNT_CACHE.get(key)
   if (!hit) return null
@@ -97,6 +121,10 @@ export async function onRequest(context) {
 
   const cached = cacheGet(inner)
   if (cached !== null) return json({ count: cached, cached: true })
+  // 熔断期间只允许命中缓存；缓存没有就快速降级，不再向上游发探针。
+  if (breakerActive()) {
+    return json({ count: null, error: 'upstream circuit open', degraded: true }, 503)
+  }
 
   const headers = new Headers()
   for (const k of ['apikey', 'authorization']) {
@@ -112,17 +140,27 @@ export async function onRequest(context) {
 
   // 单次探针：只取 1 行，按 c 稳定排序，保证 offset 语义一致。
   async function probe(offset) {
+    if (breakerActive()) return { error: 'breaker' }
     const u = new URL(SUPABASE_BASE + inner)
     u.searchParams.set('select', 'c')
     u.searchParams.set('order', 'c.asc')
     u.searchParams.set('limit', '1')
     u.searchParams.set('offset', String(offset))
-    const r = await fetch(u.toString(), {
-      method: 'GET', headers, signal: controller.signal, redirect: 'follow',
-    })
-    if (!r.ok) return { error: r.status }
-    const arr = await r.json().catch(() => [])
-    return { has: Array.isArray(arr) && arr.length > 0 }
+    try {
+      const r = await fetch(u.toString(), {
+        method: 'GET', headers, signal: controller.signal, redirect: 'follow',
+      })
+      if (!r.ok) {
+        recordUpstreamFailure()
+        return { error: r.status }
+      }
+      const arr = await r.json().catch(() => [])
+      recordUpstreamSuccess()
+      return { has: Array.isArray(arr) && arr.length > 0 }
+    } catch (e) {
+      recordUpstreamFailure()
+      return { error: String((e && e.message) || e) }
+    }
   }
 
   try {
@@ -152,6 +190,7 @@ export async function onRequest(context) {
     cacheSet(inner, hi)
     return json({ count: hi })
   } catch (e) {
+    recordUpstreamFailure()
     return json({ count: null, error: String((e && e.message) || e) }, 502)
   } finally {
     clearTimeout(timer)

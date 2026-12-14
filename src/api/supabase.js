@@ -20,8 +20,59 @@ const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || ''
  * 「sb-proxy (EdgeOne overseas)」，谁先返回响应用谁的——因为 EdgeOne 出口到 Supabase Singapore
  * 的骨干网当前持续挂掉，但浏览器直连也可能偶发慢，并行 race 反而最稳。其余端点不变。
  */
-const FETCH_TIMEOUT_MS = 45000
+// 认证冷启动实测可达 35~37s，仍保留 45s；REST 端点的上游代理自身 14s 就超时，
+// 前端 45s 只是在库卡死时把失败请求挂更久、占着连接越堆越多，故REST压到18s。
+const AUTH_TIMEOUT_MS = 45000
+const REST_TIMEOUT_MS = 18000
 const baseFetch = (typeof fetch !== 'undefined' ? fetch : (...a) => Promise.reject(new Error('no fetch')))
+
+/**
+ * 2026-12-14 客户端熔断：免费 Supabase 卡死时，页面所有 REST 请求都会挂住/超时，
+ * 用户继续点筛选又叠一批请求，把 pooler/PostgREST 压到连 SELECT 1 都 57014。
+ * 这里在浏览器侧做「连续 3 次 5xx/超时 → 停发非认证 REST 请求 60s」的熔断，
+ * 让页面走缓存/空态降级，而不是继续打库。认证请求（/auth/v1/*）不受熔断影响，
+ * 避免把「登录服务不可用」误判成永久故障。
+ */
+const BREAKER_FAILURES = 3
+const BREAKER_OPEN_MS = 60000
+let breakerFailures = 0
+let breakerOpenUntil = 0
+
+function breakerOpen() {
+  return Date.now() < breakerOpenUntil
+}
+
+function breakerResponse() {
+  return Promise.resolve(new Response(JSON.stringify({
+    error: 'upstream temporarily unavailable (circuit breaker open)',
+    proxy: 'allfund-client',
+  }), {
+    status: 503,
+    headers: { 'Content-Type': 'application/json', 'X-Allfund-Circuit': 'open' },
+  }))
+}
+
+function breakerRecord(status) {
+  const bad = status === 0 || status === 408 || status >= 500
+  if (!bad) {
+    breakerFailures = 0
+    breakerOpenUntil = 0
+    return
+  }
+  breakerFailures += 1
+  if (breakerFailures >= BREAKER_FAILURES) {
+    breakerOpenUntil = Date.now() + BREAKER_OPEN_MS
+    breakerFailures = 0
+    console.warn(`[supabase] 连续 ${BREAKER_FAILURES} 次 REST 失败，熔断 ${BREAKER_OPEN_MS / 1000}s，避免继续打满免费实例`)
+  }
+}
+
+function guardRest(p) {
+  return p.then(
+    (res) => { breakerRecord(res && typeof res.status === 'number' ? res.status : 200); return res },
+    (err) => { breakerRecord(0); throw err }
+  )
+}
 
 /**
  * 2026-11-28 二次盘点：已知 SEO bot（AhrefsBot 等）会执行页面 JS，随后由浏览器
@@ -265,23 +316,28 @@ function raceAuthFetch(input, init, signal) {
 function timeoutFetch(input, init = {}) {
   // bot 的请求在发出前就短路，不经代理也不直连 DB（21:03 打挂库的根因防线）
   if (isLowValueBot()) return botEmptyResponse(init)
+  const str = urlOf(input)
+  const isAuth = str.indexOf('/auth/v1/') !== -1
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
+  const timer = setTimeout(() => controller.abort(), isAuth ? AUTH_TIMEOUT_MS : REST_TIMEOUT_MS)
   // 若 supabase 自带 signal，把它和我们的 controller 关联：它取消时我们也取消
   if (init.signal && typeof init.signal.addEventListener === 'function') {
     init.signal.addEventListener('abort', () => controller.abort())
   }
   // 始终用我们自己的 signal 调底层 fetch（绝不用 supabase 的 signal 直接透传）
-  const str = urlOf(input)
   let p
-  if (str.indexOf('/auth/v1/') !== -1) {
-    // 认证端点：浏览器直连 + sb-proxy 同时打，谁先返回用谁
+  if (isAuth) {
+    // 认证端点：浏览器直连 + sb-proxy 同时打，谁先返回用谁；不参与 REST 熔断
     p = raceAuthFetch(input, init, controller.signal)
   } else {
+    if (breakerOpen()) {
+      clearTimeout(timer)
+      return breakerResponse()
+    }
     // 其他端点：继续走代理（沿用之前的优化链路，等 EdgeOne→Supabase 骨干网恢复）
     // 传 init 以便把 supabase-js 的 Range 头改写为 offset/limit（CDN 会拦截 Range 返 416）
     const rewritten = rewriteToProxy(input, init)
-    p = baseFetch(rewritten, { ...init, signal: controller.signal })
+    p = guardRest(baseFetch(rewritten, { ...init, signal: controller.signal }))
   }
   return p.finally(() => clearTimeout(timer))
 }
@@ -305,11 +361,16 @@ function directTimeoutFetch(input, init = {}) {
   // bot 直连客户端同样短路：visitor_logs / feature_flags 等走直连时不打 DB
   if (isLowValueBot()) return botEmptyResponse(init)
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
+  const timer = setTimeout(() => controller.abort(), REST_TIMEOUT_MS)
   if (init.signal && typeof init.signal.addEventListener === 'function') {
     init.signal.addEventListener('abort', () => controller.abort())
   }
-  return baseFetch(input, { ...init, signal: controller.signal }).finally(() => clearTimeout(timer))
+  if (breakerOpen()) {
+    clearTimeout(timer)
+    return breakerResponse()
+  }
+  return guardRest(baseFetch(input, { ...init, signal: controller.signal }))
+    .finally(() => clearTimeout(timer))
 }
 
 export const supabaseDirect = SUPABASE_URL && SUPABASE_ANON_KEY

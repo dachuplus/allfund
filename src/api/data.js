@@ -586,20 +586,33 @@ async function fetchFundScoresImpl(params = {}) {
       const key = import.meta.env.VITE_SUPABASE_ANON_KEY || ''
       const hdrs = key ? { apikey: key, Authorization: `Bearer ${key}` } : {}
       const countUrl = `${base}?path=${encodeURIComponent(inner)}`
-      let res = await fetch(countUrl, { headers: hdrs })
-      let j = await res.json().catch(() => ({}))
-      // 2026-12-07：EdgeOne 对成功计数缓存 5 分钟（s-maxage=300 + stale-while-revalidate），
-      // 夜间写库窗口的瞬时空结果可能被 CDN 缓存，用户持续看到「筛选结果 0 只」即使服务端已恢复
-      // （实测服务端 10 连测均正常）。count=0 时加时间戳绕过 CDN 缓存回源复核一次；
-      // 复核仍为 0 才是真空结果。正常计数路径不受影响，仅多一次请求。
-      if (j.count === 0) {
-        try {
-          const res2 = await fetch(`${countUrl}&_nc=${Date.now()}`, { headers: hdrs, cache: 'no-store' })
-          const j2 = await res2.json().catch(() => ({}))
-          if (typeof j2.count === 'number') j = j2
-        } catch { /* 复核失败则保留首次结果 */ }
+      // 2026-12-14：计数请求曾在库卡死时挂住整个筛选流程；这里加 15s 硬超时，
+      // 超时即返回 null（页面回退显示「已加载条数」），绝不让请求无限堆积。
+      const ctrl = new AbortController()
+      const timer = setTimeout(() => ctrl.abort(), 15000)
+      try {
+        let res = await fetch(countUrl, { headers: hdrs, signal: ctrl.signal })
+        let j = await res.json().catch(() => ({}))
+        // 2026-12-07：EdgeOne 对成功计数缓存 5 分钟（s-maxage=300 + stale-while-revalidate），
+        // 夜间写库窗口的瞬时空结果可能被 CDN 缓存，用户持续看到「筛选结果 0 只」即使服务端已恢复
+        // （实测服务端 10 连测均正常）。count=0 时加时间戳绕过 CDN 缓存回源复核一次；
+        // 复核仍为 0 才是真空结果。正常计数路径不受影响，仅多一次请求。
+        if (j.count === 0) {
+          try {
+            const res2 = await fetch(`${countUrl}&_nc=${Date.now()}`, {
+              headers: hdrs, cache: 'no-store', signal: ctrl.signal,
+            })
+            const j2 = await res2.json().catch(() => ({}))
+            if (typeof j2.count === 'number') j = j2
+          } catch { /* 复核失败则保留首次结果 */ }
+        }
+        return { data: [], count: typeof j.count === 'number' ? j.count : null }
+      } catch (e) {
+        console.warn('[fetchFundScoresCount] 请求超时或失败，回退已加载条数', e)
+        return { data: [], count: null }
+      } finally {
+        clearTimeout(timer)
       }
-      return { data: [], count: typeof j.count === 'number' ? j.count : null }
     }
     const orderField = sortField || kKey
     const orderAsc = sortField ? (sortDir === 'asc') : !!sortAsc
@@ -631,18 +644,16 @@ async function fetchFundScoresImpl(params = {}) {
  */
 export async function fetchFundScoresCount(params = {}) {
   if (!supabase) return null
-  // 「未分类」等大范围筛选要走 20+ 页分页累加，上游偶发 500 会让本次计数变 null、
-  // 页面回退成「已加载条数」（1000）。失败重试 2 次，不改变查询口径。
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      const r = await fetchFundScoresImpl({ ...params, countOnly: true })
-      if (typeof r.count === 'number') return r.count
-    } catch (e) {
-      console.warn('[fetchFundScoresCount] 计数失败：', e)
-    }
-    if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 400))
+  // 2026-12-14：取消原来的 3 次重试。每次 /api/fs-count 内部最多发 30+ 次上游探针，
+  // 3 次重试就是 90+ 次 REST 调用；库已卡死时重试只会把连接池压得更死。
+  // 计数拿不到时页面回退显示「已加载条数」即可，不值得用重试去换。
+  try {
+    const r = await fetchFundScoresImpl({ ...params, countOnly: true })
+    return typeof r.count === 'number' ? r.count : null
+  } catch (e) {
+    console.warn('[fetchFundScoresCount] 计数失败，回退已加载条数：', e)
+    return null
   }
-  return null
 }
 
 // ========== 基金分类（动态，来自 fund_scores 的 t0/t1_tt）==========

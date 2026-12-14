@@ -1,8 +1,10 @@
-name: Supabase DB 健康探活与自动重启（减负 C）
+name: Supabase DB 真实 SQL 探活与自动重启（减负 C v2）
 
-# 免费共享 Postgres 实例会间歇性卡死（控制面/pooler/auth 正常，仅 db 本体无响应）。
-# 本流水线每 15 分钟探活一次；连续 3 次（间隔 60s）db UNHEALTHY 才自动调用
-# Supabase Management API 重启实例，重启后轮询等待恢复。单次抖动不会误重启。
+# 免费共享 Postgres 实例会间歇性卡死，且 /health 控制面探针会假绿（实测 db/rest/pooler/auth
+# 全部 ACTIVE_HEALTHY，但真实 SQL 返回 HTTP 544 connection timeout）。
+# 本流水线每 15 分钟跑一次真实 SQL（SELECT count(*) FROM public.fund_scores）；
+# 连续 3 次（间隔 60s）失败才调用 Supabase Management API 重启；
+# 重启后必须连续 3 次真实 SQL 成功才判恢复（单次绿不算）。单次抖动不会误重启。
 # 判定与自愈逻辑全在 scripts/supabase_healthcheck.py，凭据走 SUPABASE_MGMT_TOKEN。
 
 on:
@@ -37,18 +39,19 @@ jobs:
       - name: 检出代码
         uses: actions/checkout@v4
 
-      - name: 探活（连续3次不健康才重启）
+      - name: 真实 SQL 探活（连续3次失败才重启）
         run: |
           set -euo pipefail
           DRY="${{ github.event.inputs.dry_run }}"
           if [ "$DRY" = "true" ]; then
-            python3 scripts/supabase_healthcheck.py --dry-run --threshold 1
+            python3 scripts/supabase_healthcheck.py --dry-run --threshold 1 --sql-timeout 20
           else
-            python3 scripts/supabase_healthcheck.py --threshold 3 --interval 60 --max-wait 900 --stable-checks 3
+            python3 scripts/supabase_healthcheck.py --threshold 3 --interval 60 --sql-timeout 20 \
+              --max-wait 900 --stable-checks 3 --verify-interval 30
           fi
 
       - name: 自愈结果通知
         if: ${{ failure() }}
         run: |
-          echo "⚠️ DB 自愈流水线异常退出，请检查日志（可能是重启请求失败或重启后 15 分钟未恢复）。"
+          echo "⚠️ DB 自愈流水线异常退出，请检查日志（可能是真实 SQL 探活失败、重启请求失败，或重启后 15 分钟仍未稳定恢复）。"
           echo "时间: $(date '+%Y-%m-%d %H:%M:%S')"

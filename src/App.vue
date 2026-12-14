@@ -189,7 +189,7 @@
 </template>
 
 <script setup>
-import { computed, ref, onMounted, onUnmounted } from 'vue'
+import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Toast from './components/Toast.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
@@ -198,6 +198,7 @@ import PermissionRequestDialog from './components/PermissionRequestDialog.vue'
 import { useAuth, FEATURES } from './composables/useAuth'
 import { useFeatureFlags, TOGGLEABLE_FEATURES } from './composables/useFeatureFlags'
 import { supabase } from './api/supabase'
+import { logVisit } from './utils/visitLogger'
 import { initPageWidth, PAGE_WIDTH_OPTIONS, usePageWidth } from './composables/usePageWidth'
 
 // 启动即恢复用户上次选择的页面宽度（避免先按默认 960 渲染再跳变）
@@ -236,11 +237,14 @@ const isMobile = ref(window.innerWidth < 769)
 function onResize() {
   isMobile.value = window.innerWidth < 769
 }
+// 访问日志观察器：等 auth 初始化完再挂，保证登录态准确；路由变化才写，且统一走 visitLogger 节流
+let stopVisitWatch = null
 onMounted(async () => {
   window.addEventListener('resize', onResize)
   loadFeatureFlags()  // 优先并行加载功能开放开关（含 login-wall），与 init 同步进行，缩短闪烁窗口
-  await init()        // 初始化全局 auth（恢复 session 后再上报，确保能拿到登录邮箱）
-  logVisitor()        // 上报本次访问（IP / 邮箱 / 地区 / 页面）
+  await init()        // 初始化全局 auth（恢复 session 后再上报，确保能拿到登录身份）
+  logVisit(route.fullPath || route.path)
+  stopVisitWatch = watch(() => route.fullPath, (p) => logVisit(p))
   loadVisitorCount()  // 拉取累计访客数（写入 visitor_logs 的总条数）
 })
 
@@ -258,63 +262,10 @@ async function loadVisitorCount() {
     // 查询失败静默处理，不展示计数即可
   }
 }
-onUnmounted(() => window.removeEventListener('resize', onResize))
-
-/* ---- 访客访问记录上报（写入 visitor_logs 表）---- */
-async function logVisitor() {
-  if (!supabase) return
-  const pagePath = route.path || (typeof window !== 'undefined' ? window.location.pathname : '/')
-
-  // 用户身份：去个人化——不再写入明文邮箱或匿名追踪 ID，仅区分「已登录 / 匿名」
-  const email = user.value?.email ? 'authenticated' : 'anonymous'
-
-  const userAgent = typeof navigator !== 'undefined' ? navigator.userAgent : null
-
-  // 异步获取 IP + 地区（免费服务，可能不可达，失败不阻塞页面）
-  let ip = null
-  let region = ''
-  try {
-    const ipRes = await fetch('https://api.ipify.org?format=json')
-    const ipData = await ipRes.json()
-    ip = ipData.ip || null
-    try {
-      // ⚠️ 2026-10-11 修复：原用 http://ip-api.com，在 https 页面属「混合内容」，
-      //     会被浏览器直接拦截（try/catch 静默吞掉）→ 访客地区恒为空。
-      //     改为 https 的 ipwho.is，与数据中心「用户分析-地区列」同一数据源。
-      const ctrl = new AbortController()
-      const timer = setTimeout(() => ctrl.abort(), 4000)
-      const geoRes = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}`, { signal: ctrl.signal })
-      clearTimeout(timer)
-      if (geoRes.ok) {
-        const geo = await geoRes.json()
-        if (geo && geo.success !== false) {
-          const loc = [geo.region, geo.city].filter(Boolean).join(' ')
-          region = (geo.country === 'China' || geo.country_code === 'CN')
-            ? (loc || geo.country || '')
-            : (loc ? `${loc}, ${geo.country || ''}` : (geo.country || ''))
-          region = region.trim()
-        }
-      }
-    } catch (e) {
-      region = ''   // 解析不可达时地区留空，正常写入
-    }
-  } catch (e) {
-    ip = null
-  }
-
-  try {
-    await supabase.from('visitor_logs').insert({
-      ip_address: ip,
-      email,
-      region,
-      page_path: pagePath,
-      user_agent: userAgent,
-    })
-  } catch (e) {
-    // 上报失败静默处理，绝不阻塞页面
-    console.error('[visitor_logs] 上报失败', e)
-  }
-}
+onUnmounted(() => {
+  window.removeEventListener('resize', onResize)
+  if (stopVisitWatch) stopVisitWatch()
+})
 
 /* ---- 认证 ---- */
 async function handleLogout() {

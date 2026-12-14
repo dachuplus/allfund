@@ -1,5 +1,4 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import { supabase } from '../api/supabase.js'
 
 const routes = [
   {
@@ -357,50 +356,7 @@ const router = createRouter({
   routes,
 })
 
-// ---- 访问日志（数据中心「用户分析」数据来源） ----
-let _geoCache = null
-let _lastTrackPath = ''
-let _lastTrackTs = 0
-async function _getGeo() {
-  if (_geoCache) return _geoCache
-  try {
-    const ctrl = new AbortController()
-    const timer = setTimeout(() => ctrl.abort(), 4000)
-    const r = await fetch('https://ipwho.is/', { signal: ctrl.signal })
-    clearTimeout(timer)
-    if (r.ok) {
-      const d = await r.json()
-      if (d && d.success) {
-        const loc = [d.region, d.city].filter(Boolean).join(' ')
-        const region = (d.country === 'China' || d.country_code === 'CN')
-          ? (loc || d.country)
-          : (loc ? loc + ', ' + d.country : d.country)
-        _geoCache = { ip: d.ip || null, region: region || null }
-        return _geoCache
-      }
-    }
-  } catch (e) { /* 忽略：geo 仅用于展示，失败则留空 */ }
-  _geoCache = { ip: null, region: null }
-  return _geoCache
-}
-async function _trackVisit(path) {
-  try {
-    const now = Date.now()
-    if (path === _lastTrackPath && now - _lastTrackTs < 5000) return // 同路径 5s 内节流，避免刷屏
-    _lastTrackPath = path
-    _lastTrackTs = now
-    const { data: { user } } = await supabase.auth.getUser()
-    const geo = await _getGeo()
-    await supabase.from('visitor_logs').insert({
-      email: user?.id ? 'authenticated' : 'anonymous',
-      page_path: path,
-      user_agent: navigator.userAgent,
-      ip_address: geo.ip,
-      region: geo.region,
-      visit_time: new Date().toISOString()
-    })
-  } catch (e) { /* 静默失败，绝不阻塞页面 */ }
-}
+// 访问日志统一由 App.vue 的 visitLogger 处理（等 auth 初始化后再写，且全局节流）。
 
 router.afterEach((to) => {
   const baseTitle = 'ALLFUND-靠谱工具'
@@ -415,8 +371,6 @@ router.afterEach((to) => {
   setMeta('og:description', meta.description || 'ALLFUND-靠谱工具，提供公开市场数据的整理、评分与筛选，仅代表个人观点，不构成投资建议。', 'property')
   setMeta('og:type', 'website', 'property')
   setMeta('og:url', location.origin + to.fullPath, 'property')
-  // 记录访问（异步，不阻塞导航）
-  _trackVisit(to.fullPath)
 })
 
 /** 获取或创建 meta 标签（name 或 property 属性）并设值 */
