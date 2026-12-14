@@ -2,7 +2,7 @@ name: 应用 Supabase 减负索引（一次性，幂等）
 
 # 2026-12-14 DB 卡死复盘配套：补齐 statement timeout 日志里出现的三个高频查询索引。
 # 只含 CREATE INDEX IF NOT EXISTS + ANALYZE，不写业务数据、不经 staging，随时可重复执行。
-# 本地没有可用的 Management API token，因此提供手动触发入口；在 Actions 页点 Run workflow 一次即可。
+# 本地没有可用的 Management API token，因此提供手动触发入口；也可由脚本通过 GitHub API dispatch 触发。
 
 on:
   workflow_dispatch:
@@ -49,4 +49,45 @@ jobs:
               except urllib.error.HTTPError as e:
                   sys.exit(f'[{i}/{len(statements)}] 失败 HTTP {e.code}: {e.read().decode()[:300]}')
           print('索引应用完成')
+          PY
+
+      - name: 验证三个索引确实存在
+        run: |
+          python3 - <<'PY'
+          import json, os, sys, urllib.request, urllib.error
+
+          token = os.environ.get('SUPABASE_MGMT_TOKEN', '').strip()
+          ref = os.environ.get('SUPABASE_PROJECT_REF', 'tqhtegazxykkqfcpejky').strip()
+          sql = """
+          SELECT indexname FROM pg_indexes
+          WHERE schemaname = 'public'
+            AND indexname IN (
+              'idx_user_portfolios_user_id_updated_at',
+              'idx_blocked_users_user_email',
+              'idx_fund_scores_meta_tsq'
+            )
+          ORDER BY indexname
+          """
+          url = f'https://api.supabase.com/v1/projects/{ref}/database/query'
+          req = urllib.request.Request(url, data=json.dumps({'query': sql}).encode(), method='POST', headers={
+              'Authorization': 'Bearer ' + token,
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+          })
+          try:
+              with urllib.request.urlopen(req, timeout=60) as r:
+                  rows = json.loads(r.read().decode() or '[]')
+          except urllib.error.HTTPError as e:
+              sys.exit(f'验证查询失败 HTTP {e.code}: {e.read().decode()[:300]}')
+          names = [row.get('indexname') for row in rows if isinstance(row, dict)]
+          print('已建立索引:', names)
+          expected = {
+              'idx_user_portfolios_user_id_updated_at',
+              'idx_blocked_users_user_email',
+              'idx_fund_scores_meta_tsq',
+          }
+          missing = expected - set(names)
+          if missing:
+              sys.exit(f'索引缺失: {sorted(missing)}')
+          print('验证通过：3 个索引全部存在')
           PY
