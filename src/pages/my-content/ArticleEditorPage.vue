@@ -420,11 +420,7 @@ function applyRichBlockStyle(prop, value) {
   insertRichHtml('<div style="' + prop + ':' + value + '">文字</div>')
 }
 
-function onWysiwygPaste(e) {
-  const html = e.clipboardData ? e.clipboardData.getData('text/html') : ''
-  if (!html) return // 纯文本交给浏览器默认粘贴
-  e.preventDefault()
-  const clean = sanitizePastedHtml(html)
+function insertPastedHtml(clean) {
   if (!wysiwyg.value) return
   focusWysiwyg()
   try {
@@ -437,6 +433,29 @@ function onWysiwygPaste(e) {
     syncWysiwygFromMarkdown()
     placeCaretAtEnd()
   })
+}
+
+/** 纯文本转编辑器 HTML：空行分段，单换行软换行；避免网页 HTML 把一句话拆成多个 <p> */
+function plainTextToEditorHtml(text) {
+  return String(text || '')
+    .replace(/\r\n?/g, '\n')
+    .split(/\n{2,}/)
+    .map((p) => '<p>' + escapeHtml(p).replace(/\n/g, '<br>') + '</p>')
+    .join('')
+}
+
+function onWysiwygPaste(e) {
+  const cd = e.clipboardData
+  const html = cd ? cd.getData('text/html') : ''
+  const plain = cd ? cd.getData('text/plain') : ''
+  if (!html) return // 纯文本交给浏览器默认粘贴
+  e.preventDefault()
+  // 表格保留 HTML 结构；普通文字优先用纯文本，绕开网页把整句拆成多个块导致的怪换行
+  if (plain && !/<table[\s>]/i.test(html)) {
+    insertPastedHtml(plainTextToEditorHtml(plain))
+    return
+  }
+  insertPastedHtml(sanitizePastedHtml(html))
 }
 
 function normalizePlainText(text) {
