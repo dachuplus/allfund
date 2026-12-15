@@ -240,6 +240,12 @@
               <td><span class="version-current">当前线上</span></td>
             </tr>
             <tr>
+              <td>v4.2.9</td>
+              <td>2026-12-14</td>
+              <td><code>c7fe0b09</code></td>
+              <td><span class="version-history">历史版本（DB 真实 SQL 自愈与免费实例减负）</span></td>
+            </tr>
+            <tr>
               <td>v4.2.8</td>
               <td>2026-12-14</td>
               <td><code>a7ab9aa6</code></td>
@@ -1668,11 +1674,19 @@
         <strong>最近一次开关操作：{{ flagDiag.ok ? '成功' : '失败' }}</strong>
         <span>{{ flagDiag.text }}</span>
       </div>
+      <div class="feature-tree-toolbar">
+        <span class="feature-tree-hint">默认折叠：点 ▸ 展开下级，先看全貌再改开关</span>
+        <button type="button" class="ft-bulk-btn" @click="expandAllFeatureNodes">全部展开</button>
+        <button type="button" class="ft-bulk-btn" @click="collapseAllFeatureNodes">全部折叠</button>
+      </div>
       <div class="feature-tree">
         <div v-for="lvl1 in featureTree" :key="lvl1.key" class="ft-node ft-lvl1">
           <div class="feature-flag-row">
+            <button v-if="lvl1.children.length" type="button" class="ft-toggle"
+              :aria-expanded="isFeatureExpanded(lvl1.key)" :aria-label="(isFeatureExpanded(lvl1.key) ? '收起 ' : '展开 ') + lvl1.label"
+              @click="toggleFeatureNode(lvl1.key)">{{ isFeatureExpanded(lvl1.key) ? '▾' : '▸' }}</button>
             <div class="feature-flag-info">
-              <div class="feature-flag-label">{{ lvl1.label }}<span class="ft-level">一级</span></div>
+              <div class="feature-flag-label">{{ lvl1.label }}<span class="ft-level">一级</span><span v-if="lvl1.children.length" class="ft-child-count">{{ lvl1.children.length }} 个二级</span></div>
               <div class="feature-flag-desc">{{ lvl1.desc }}</div>
             </div>
             <div class="ft-state" :class="{ 'ft-state--disabled': !isSuperAdmin }">
@@ -1682,11 +1696,14 @@
             </div>
           </div>
           <!-- 二级 Tab（挂在该一级下） -->
-          <div class="ft-children" v-if="lvl1.children.length">
+          <div class="ft-children" v-if="lvl1.children.length && isFeatureExpanded(lvl1.key)">
             <div v-for="lvl2 in lvl1.children" :key="lvl2.key" class="ft-node">
               <div class="feature-flag-row">
+                <button v-if="lvl2.children.length" type="button" class="ft-toggle"
+                  :aria-expanded="isFeatureExpanded(lvl2.key)" :aria-label="(isFeatureExpanded(lvl2.key) ? '收起 ' : '展开 ') + lvl2.label"
+                  @click="toggleFeatureNode(lvl2.key)">{{ isFeatureExpanded(lvl2.key) ? '▾' : '▸' }}</button>
                 <div class="feature-flag-info">
-                  <div class="feature-flag-label">{{ lvl2.label }}<span class="ft-level">二级</span></div>
+                  <div class="feature-flag-label">{{ lvl2.label }}<span class="ft-level">二级</span><span v-if="lvl2.children.length" class="ft-child-count">{{ lvl2.children.length }} 个三级</span></div>
                   <div class="feature-flag-desc">{{ lvl2.desc }}</div>
                 </div>
                 <div class="ft-state" :class="{ 'ft-state--disabled': !isSuperAdmin }">
@@ -1696,7 +1713,7 @@
                 </div>
               </div>
               <!-- 三级 Tab（挂在该二级下） -->
-              <div class="ft-children" v-if="lvl2.children.length">
+              <div class="ft-children" v-if="lvl2.children.length && isFeatureExpanded(lvl2.key)">
                 <div v-for="lvl3 in lvl2.children" :key="lvl3.key" class="ft-node">
                   <div class="feature-flag-row">
                     <div class="feature-flag-info">
@@ -2942,6 +2959,25 @@ const featureTree = computed(() => {
     children: childrenOf(t.key).map(c => ({ ...c, children: childrenOf(c.key) })),
   }))
 })
+// 功能树默认全部折叠：一屏能看到所有一级分组，点箭头才展开下级，避免长列表刷屏。
+const expandedFeatureNodes = ref({})
+function isFeatureExpanded(key) {
+  return expandedFeatureNodes.value[key] === true
+}
+function toggleFeatureNode(key) {
+  expandedFeatureNodes.value = { ...expandedFeatureNodes.value, [key]: !isFeatureExpanded(key) }
+}
+function expandAllFeatureNodes() {
+  const next = {}
+  for (const lvl1 of featureTree.value) {
+    next[lvl1.key] = true
+    for (const lvl2 of lvl1.children) next[lvl2.key] = true
+  }
+  expandedFeatureNodes.value = next
+}
+function collapseAllFeatureNodes() {
+  expandedFeatureNodes.value = {}
+}
 // 与页面准入口径（路由 ownerOnly → isOwner）保持一致。
 // 此前只认 user.email，而路由放行的是「主管理员邮箱 或 DB 标记 is_admin 的授权管理员」，
 // 两者不一致时会出现「页面打得开、但所有开关按钮被禁用且静默无反应」。
@@ -4070,7 +4106,29 @@ watch(isOwner, (val) => {
 .section-desc { font-size: 16px; color: var(--text-secondary); margin-bottom: var(--space-lg); }
 
 /* ===== 功能开放控制 ===== */
+.feature-tree-toolbar {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin-top: var(--space-md); margin-bottom: 4px;
+}
+.feature-tree-hint { flex: 1; font-size: 14px; color: var(--text-secondary); }
+.ft-bulk-btn {
+  appearance: none; border: 2px solid #1d70b8; background: #ffffff; color: #1d70b8;
+  font-size: 13px; font-weight: 700; padding: 5px 12px; cursor: pointer; border-radius: 0;
+}
+.ft-bulk-btn:hover { background: #1d70b8; color: #ffffff; }
 .feature-tree { display: flex; flex-direction: column; margin-top: var(--space-md); }
+/* 折叠箭头：gov.uk 方形风格，固定宽度保证文字对齐 */
+.ft-toggle {
+  appearance: none; flex: 0 0 28px; width: 28px; height: 28px;
+  border: 2px solid #0b0c0c; background: #ffffff; color: #0b0c0c;
+  font-size: 14px; line-height: 1; font-weight: 700; cursor: pointer; border-radius: 0;
+  margin-right: 10px; padding: 0;
+}
+.ft-toggle:hover { background: #1d70b8; color: #ffffff; border-color: #1d70b8; }
+.ft-child-count {
+  display: inline-block; margin-left: 8px; font-size: 12px; font-weight: 400;
+  color: #505a5f; background: #dee0e2; padding: 1px 6px; vertical-align: 2px;
+}
 /* 一级：灰底 + 蓝色左边线（原分组标题样式），作为树的顶层节点 */
 .ft-lvl1 { margin-top: var(--space-md); }
 .ft-lvl1:first-child { margin-top: 0; }

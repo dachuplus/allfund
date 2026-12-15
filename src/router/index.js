@@ -65,7 +65,7 @@ const routes = [
         component: () => import('../pages/fund-rank/FundRankPage.vue'),
         meta: {
           tab: 'tools',
-          feature: 'fund-rank',
+          feature: 'tools-fund',
           title: '选品 · 靠谱指数',
           description: '靠谱指数工具：覆盖全市场近2万只产品，按收益率、最大回撤、夏普比率综合折算为 0~100 分，支持分类、份额、ETF/LOF 等多维筛选。',
           keywords: '靠谱指数工具,靠谱工具,评分工具,数据筛选'

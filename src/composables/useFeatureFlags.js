@@ -27,6 +27,7 @@ const DEFAULT_FLAGS = {
                         // 会回退到此默认→误弹墙+锁门外。改为 false 避免「一抖就锁门」。
                         // 平时仍按 DB 里的开关值生效（设为 on 则照常开墙）。
   // 选品 · 二级
+  'tools-fund': true,     // 选品下的「基金」tab（此前复用父级 fund-rank，权限树里看不到独立开关）
   'tools-stock': true,
   'tools-index': true,
   'tools-fund-index': true,
@@ -92,6 +93,7 @@ const DEFAULT_FLAGS = {
  */
 export const SUB_FEATURE_PARENTS = {
   // 选品 · 二级
+  'tools-fund': 'fund-rank',
   'tools-stock': 'fund-rank',
   'tools-index': 'fund-rank',
   'tools-fund-index': 'fund-rank',
@@ -159,7 +161,7 @@ export const FEATURE_GROUPS = [
       { key: 'news', label: '选题', desc: '资讯聚合（/news），按影视/美食/基金/股票/科技/军事实时聚合公开内容；默认公开可读，关闭后入口隐藏且栏目不可访问。' },
       { key: 'toujiao', label: '投教', desc: '投教基地（/toujiao），聚合公募基金公司投资者教育公开内容；默认公开可读，关闭后入口隐藏且栏目不可访问。' },
       { key: 'signal', label: '策略', desc: '宏观信号、股债性价比、风格因子、行业估值' },
-      { key: 'fund-rank', label: '选品', desc: '靠谱指数评分、基金详情、基金对比' },
+      { key: 'fund-rank', label: '选品', desc: '选品总开关：关闭后基金 / 股票 / 指数 / 投顾 / 经理 / 主动ETF 全部不可访问' },
       { key: 'portfolio', label: '组合', desc: '个人组合、智能选基、组合回测' },
       { key: 'admin', label: '管理', desc: '数据中心(管理)权限，可管理其他用户' },
       { key: 'login-wall', label: '首页权限墙', desc: '开启后未登录访客访问站点需先登录（首页权限墙）；关闭则全站公开可读（默认关闭）。' },
@@ -168,6 +170,7 @@ export const FEATURE_GROUPS = [
   {
     title: '选品 · 二级 Tab',
     items: [
+      { key: 'tools-fund', label: '基金', desc: '选品下的基金靠谱指数评分与筛选（/tools/fund）' },
       { key: 'tools-stock', label: '股票', desc: '选品下的股票筛选 / 排序 / 对比' },
       { key: 'tools-index', label: '指数', desc: '选品下的指数评分与筛选' },
       { key: 'tools-fund-index', label: '基金指数', desc: '选品下的基金指数行情与分类指数' },

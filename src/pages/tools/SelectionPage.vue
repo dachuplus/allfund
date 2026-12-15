@@ -29,7 +29,7 @@ const { featureEnabled } = useFeatureFlags()
 
 // 选品二级 tab：由功能开关（含父级 fund-rank）控制显隐
 const toolTabs = [
-  { to: '/tools/fund',       name: 'tools-fund',       label: '基金',     feature: 'fund-rank' },
+  { to: '/tools/fund',       name: 'tools-fund',       label: '基金',     feature: 'tools-fund' },
   { to: '/tools/stock',      name: 'tools-stock',      label: '股票',     feature: 'tools-stock' },
   { to: '/tools/index',      name: 'tools-index',      label: '指数',     feature: 'tools-index' },
   { to: '/tools/tougu',      name: 'tools-tougu',      label: '投顾',     feature: 'tools-tougu' },
