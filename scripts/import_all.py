@@ -96,9 +96,9 @@ if risk_data:
             merged += 1
     print(f'  合并风险指标: {merged}/{len(funds)}只', flush=True)
 
-# 4. 重新计算靠谱分 v5
-print('\n[3] 重新计算靠谱指数 v5...', flush=True)
-W_RET, W_DD, W_SR = 0.60, 0.30, 0.10
+# 4. 重新计算靠谱分 v7（权重唯一口径：收益50% + 回撤25% + 夏普25%，见 import_via_rest.py）
+print('\n[3] 重新计算靠谱指数 v7...', flush=True)
+W_RET, W_DD, W_SR = 0.50, 0.25, 0.25
 periods = [
     {'k': 'k0w', 'r': 'r0w', 'dd': None, 'sr': None},
     {'k': 'k1m', 'r': 'r1m', 'dd': None, 'sr': None},

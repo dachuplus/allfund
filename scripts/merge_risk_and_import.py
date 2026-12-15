@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-合并风险指标到基金数据，重新计算靠谱分（v5: 收益60%+回撤30%+夏普10%），导入 Supabase
+合并风险指标到基金数据，重新计算靠谱分（v7: 收益50%+回撤25%+夏普25%），导入 Supabase
 
 用法：
   python scripts/merge_risk_and_import.py
@@ -106,8 +106,8 @@ def merge_risk_indicators(funds, risk_data):
 
 def calc_scores_v5(funds):
     """
-    v5 靠谱指数计算（全市场统一排名百分位×100）
-    权重：收益排位×60% + 回撤排位×30% + 夏普排位×10%
+    v7 靠谱指数计算（全市场统一排名百分位×100）
+    权重：收益排位×50% + 回撤排位×25% + 夏普排位×25%
     
     所有基金均参与评分（不再要求收益率>0）
     """
@@ -121,9 +121,10 @@ def calc_scores_v5(funds):
         {'k': 'k3',  'r': 'r3y', 'dd': 'dd3y', 'sr': 'sr3y'},
         {'k': 'k5',  'r': 'r5y', 'dd': 'dd5y', 'sr': 'sr5y'},
     ]
-    W_RET = 0.60
-    W_DD = 0.30
-    W_SR = 0.10
+    # v7 唯一口径：收益50% + 回撤25% + 夏普25%（见 import_via_rest.py）
+    W_RET = 0.50
+    W_DD = 0.25
+    W_SR = 0.25
 
     for period in periods:
         pk, rk, dk, sk = period['k'], period['r'], period['dd'], period['sr']
@@ -244,7 +245,7 @@ def main():
     args = parser.parse_args()
 
     print('=' * 60)
-    print('合并风险指标 + 靠谱分 v5 重新计算 + Supabase 导入')
+    print('合并风险指标 + 靠谱分 v7 重新计算 + Supabase 导入')
     print('=' * 60)
 
     # 1. 加载数据
@@ -268,7 +269,7 @@ def main():
         funds = merge_risk_indicators(funds, risk_data)
 
     # 3. 重新计算靠谱分
-    print('\n[3] 重新计算靠谱指数 v5（全基金参与）...')
+    print('\n[3] 重新计算靠谱指数 v7（50/25/25，全基金参与）...')
     calc_scores_v5(funds)
     scored_funds = [r for r in funds if r.get('k3', 0) > 0]
     print(f'  有靠谱分的基金: {len(scored_funds)}只')

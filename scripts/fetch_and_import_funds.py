@@ -2,7 +2,7 @@
 """
 fund_scores 全量抓取 + Supabase 导入脚本
 1. 从天天基金 FundGuideapi 拉取全量基金（5大分类）
-2. 全市场统一排名计算靠谱指数（v5: 收益60%+回撤30%+夏普10%）
+2. 全市场统一排名计算靠谱指数（v7: 收益50%+回撤25%+夏普25%）
    - 无风险指标时，仅用收益排位计算（归一化到100分）
 3. 通过 Supabase REST API 批量导入
 
@@ -339,8 +339,9 @@ def fetch_funds(ft, attempt=1):
 
 def calc_scores_v5(funds):
     """
-    v5 靠谱指数计算（全市场统一排名百分位×100）
-    权重：收益排位×60% + 回撤排位×30% + 夏普排位×10%
+    v7 靠谱指数计算（全市场统一排名百分位×100）
+    权重：收益排位×50% + 回撤排位×25% + 夏普排位×25%
+    （函数名保留 v5 仅为兼容调用方；权重已统一为 v7 唯一口径，见 import_via_rest.py）
     
     无风险指标时，仅用收益排位（100分制）
     有风险指标时，三指标加权
@@ -360,9 +361,9 @@ def calc_scores_v5(funds):
         {'k': 'k3',  'r': 'r3y', 'dd': 'dd3y', 'sr': 'sr3y'},
         {'k': 'k5',  'r': 'r5y', 'dd': 'dd5y', 'sr': 'sr5y'},
     ]
-    W_RET = 0.60
-    W_DD = 0.30
-    W_SR = 0.10
+    W_RET = 0.50
+    W_DD = 0.25
+    W_SR = 0.25
 
     total_scored = 0
 
@@ -879,8 +880,8 @@ def main():
         fund['sr3y'] = None
         fund['sr5y'] = None
 
-    # 3. 计算靠谱指数（v5，仅收益排位）
-    print('\n[2] 计算靠谱指数 v5（仅收益排位，无风险指标）...')
+    # 3. 计算靠谱指数（v7 权重，无风险指标时退化为仅收益排位）
+    print('\n[2] 计算靠谱指数 v7（50/25/25，无风险指标时仅收益排位）...')
     scored = calc_scores_v5(all_funds)
     scored_funds = [r for r in all_funds if r.get('k3', 0) > 0]
     print(f'  有靠谱分的基金: {len(scored_funds)}只')

@@ -71,9 +71,9 @@ if os.path.exists(risk_path):
             merged += 1
     print(f'Merged: {merged}', flush=True)
 
-# Recalc scores
-print('Recalculating scores v5...', flush=True)
-W_RET, W_DD, W_SR = 0.60, 0.30, 0.10
+# Recalc scores v7（唯一口径：收益50% + 回撤25% + 夏普25%，见 import_via_rest.py）
+print('Recalculating scores v7...', flush=True)
+W_RET, W_DD, W_SR = 0.50, 0.25, 0.25
 periods = [
     ('k0w','r0w',None,None), ('k1m','r1m',None,None), ('k3m','r3m',None,None), ('k6m','r6m',None,None),
     ('k1','r1y','dd1y','sr1y'), ('k2','r2y','dd2y','sr2y'), ('k3','r3y','dd3y','sr3y'), ('k5','r5y','dd5y','sr5y'),
