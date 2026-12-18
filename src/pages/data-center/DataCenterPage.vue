@@ -3066,6 +3066,7 @@
           <tr><td>24</td><td>datacenter-web RPT_INDEX_CONSTITUENT</td><td>指数成分股（经 /api/em-constituents 代理）</td><td>GET</td></tr>
           <tr><td>25</td><td>windindices</td><td>万得基金指数（fund_indices 元数据兜底）</td><td>GET</td></tr>
           <tr><td>26</td><td>FundDataPortfolio_Interface（经 /api/fund-managers 边缘函数）</td><td>基金经理图鉴列表（全部/股票型/混合型/债券型/收益型，10 维度筛选，在线不落库）</td><td>GET</td></tr>
+          <tr><td>27</td><td>FundMNBasicInformation（东财移动端）</td><td>基金规模/基础信息轻量接口（单只约 2KB，ENDNAV 净资产+FEGM 份额+FEGMRQ 报告期+收益+净值+风险指标；ENDNAV 为单份额口径，本站要合并规模，当前仅登记备用）</td><td>GET</td></tr>
         </tbody>
       </table>
     </div>
