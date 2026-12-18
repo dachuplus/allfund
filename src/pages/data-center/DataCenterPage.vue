@@ -164,7 +164,7 @@
         <div class="intro-row">
           <div class="intro-key">基金规模数据源</div>
           <div class="intro-val">
-            现库 <code>fund_scale</code> 取天天基金 pingzhongdata 的 <code>Data_assetAllocation</code> 净资产末点（主体合并口径）。另已接入东财移动端轻量接口 <code>FundMNBasicInformation</code>（单只约 2KB / 180ms，直接返回 <code>ENDNAV</code> 净资产、<code>FEGM</code> 份额、<code>FEGMRQ</code> 报告期），用于替代「下载 400KB 大文件只取一个净资产」的重型抓取，可把季度全量回刷从约 8.8GB / 70 分钟降到数十 MB / 数分钟。<strong>注意</strong>：<code>ENDNAV</code> 与 pingzhongdata 口径不同（如 010377 前者 19.09 亿、后者 26.24 亿），切换规模口径前须先确认，详见下方「数据接口文档 · 4b」。
+            现库 <code>fund_scale</code> 取天天基金 pingzhongdata 的 <code>Data_assetAllocation</code> 净资产末点（<strong>主体合并口径</strong>，A/C 等份额已合并，本站要的就是这个值）。另已登记东财移动端轻量接口 <code>FundMNBasicInformation</code>（单只约 2KB / 180ms，返回 <code>ENDNAV</code> 净资产、<code>FEGM</code> 份额、<code>FEGMRQ</code> 报告期）。<strong>注意</strong>：其 <code>ENDNAV</code> 是<strong>单份额</strong>口径（010377 A=19.09 亿、010378 C=7.15 亿，相加才等于合并值 26.24 亿），不能直接替换合并规模；若要用它需先取同主体全部份额再求和。详见下方「数据接口文档 · 4b」。
           </div>
         </div>
         <div class="intro-row">
@@ -2146,7 +2146,7 @@
         <thead><tr><th>功能域</th><th>优选接口</th><th>状态</th><th>说明 / 备注</th></tr></thead>
         <tbody>
           <tr><td>基金基础 / 净值 / 分类</td><td>天天基金 fund.eastmoney.com（rankhandler / FundGuideapi / pingzhongdata）</td><td>✅ 成熟</td><td>CI 落地 fund_scores，稳定；分类以 t0 / t1_tt 为权威，不可漂移</td></tr>
-          <tr><td>基金规模 / 基础信息（轻量）</td><td>东财移动端 <code>FundMNBasicInformation</code>（fundmobapi.eastmoney.com）</td><td>✅ 成熟</td><td>单只约 2KB / 180ms，直接返回 ENDNAV 净资产 + 份额 + 报告期 + 收益 + 风险指标；替代「下载 400KB pingzhongdata 只取净资产」的重型抓取。⚠️ ENDNAV 与现库 fund_scale(pingzhongdata 口径) 数值不同，切换口径需先确认</td></tr>
+          <tr><td>基金规模 / 基础信息（轻量）</td><td>东财移动端 <code>FundMNBasicInformation</code>（fundmobapi.eastmoney.com）</td><td>✅ 成熟</td><td>单只约 2KB / 180ms，返回 ENDNAV 净资产 + 份额 + 报告期 + 收益 + 风险指标。⚠️ ENDNAV 是单份额口径，本站 fund_scale 要的是份额合并规模（pingzhongdata 口径），直接用需先按主体汇总份额；当前仅登记备用，不改生产数值</td></tr>
           <tr><td>基金行情</td><td>东方财富 push2.eastmoney.com</td><td>✅ 成熟</td><td>CORS 直连，稳定</td></tr>
           <tr><td>股票行情 / 财务</td><td>东方财富 push2 / push2his</td><td>✅ 成熟</td><td>CORS 直连，secid 7/7 可用</td></tr>
           <tr><td>股票评分</td><td>stock_scores（落地表）</td><td>✅ 成熟</td><td>独立成长股公式，staging→promote 原子切换</td></tr>
@@ -2352,7 +2352,7 @@
           <tr><td class="meta-label">用途</td><td>一次请求直接拿到基金净资产/份额/报告期 + 收益 + 净值 + 经理/公司 + 风险指标，用于替代「下载整个 pingzhongdata 大文件只取一个净资产末点」的重型抓取；季度规模回刷可据此从「8.8GB / 70 分钟」降到几十 MB / 数分钟</td></tr>
           <tr><td class="meta-label">关键字段</td><td><code>ENDNAV</code> 基金净资产（元，÷1e8 得亿元）、<code>FEGM</code> 基金份额、<code>FEGMRQ</code> 净资产对应报告期（如 2026-09-30）、<code>FSRQ</code> 净值日期、<code>DWJZ</code> 单位净值、<code>SYL_1N/2N/3N</code> 近1/2/3年收益、<code>SYL_JN</code> 今年来、<code>JJJL</code> 基金经理、<code>JJGS</code> 基金公司、<code>SHARP1/MAXRETRA1/STDDEV1</code> 夏普/最大回撤/标准差（近1年）</td></tr>
           <tr><td class="meta-label">性能实测</td><td>单只 155～184ms、约 2KB。6 并发 + 200ms 全局限流 ≈ 4.9 只/秒；20 并发 + 去掉全局锁 ≈ <strong>94.9 只/秒</strong>（约 20 倍）。注意：仅加并发不改全局限流锁不会提速（限流锁是瓶颈）</td></tr>
-          <tr><td class="meta-label">口径提醒</td><td>⚠️ <code>ENDNAV</code>（如 010377 = 19.09 亿，与天天基金官网规模一致）与现库 <code>fund_scale</code>（取 pingzhongdata <code>Data_assetAllocation</code> 净资产末点，如 010377 = 26.24 亿）<strong>口径不同，数值不可直接互换</strong>。是否切换规模口径须先确认；切换前本接口仅作登记/备用，不改动生产脚本与线上数值</td></tr>
+          <tr><td class="meta-label">口径提醒</td><td>⚠️ <code>ENDNAV</code> / <code>FEGM</code> 是<strong>单份额</strong>口径：010377（A）ENDNAV=19.09 亿、010378（C）=7.15 亿，两者相加 26.24 亿才等于现库 <code>fund_scale</code>（pingzhongdata <code>Data_assetAllocation</code> 净资产末点，主体合并值 26.2381）。本站需要的是<strong>份额合并规模</strong>，不能直接用单只 ENDNAV 替换。本接口单请求只接受一个 FCODE、不返回同主体份额列表，<code>FundMNRank</code> 的 ENDNAV 同为单份额；若要取合并规模须先拿到同主体全部份额代码再求和。切换前本接口仅作登记/备用，不改动生产脚本与线上数值</td></tr>
         </table>
       </div>
 
