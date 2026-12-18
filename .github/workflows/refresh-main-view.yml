@@ -3,20 +3,67 @@
 # 背景：原刷新逻辑收口在 data-center-orchestrator.yml 链尾，依赖 25+ 个 job。
 # 2026-12-17 夜间链卡在 refresh-fund-scale-quarterly（12 小时未结束），
 # 链尾 REFRESH 始终没执行 → fund_scores_main 停在 12-16 旧快照，
-# 网站默认「主代码」模式读到旧数据，与东财数据源对不上。
+# 网站默认「主代码」模式读到旧数据（+22.95/+79.38/+122.62），
+# 而生产表与东财数据源已是最新（+18.99/+80.27/+120.79）。
 #
-# 本 workflow 提供「不依赖长链」的独立刷新入口：
-#   - 由运维/API 显式触发（workflow_dispatch），可随时纠正视图陈旧；
-#   - 与调度中心链尾刷新互不冲突（REFRESH 是幂等操作，重复执行无副作用）；
-#   - 30 分钟硬超时，避免再次无限卡住。
-# 注意：触发前需确认当前没有其他写库任务在运行（全局单写库铁律）。
+# 本 workflow 提供【不依赖长链】的独立刷新入口：
+#   - workflow_dispatch：随时手动/API 触发，立即纠正视图陈旧；
+#   - schedule：每天北京时间 07:30 兜底刷新一次，避免夜间链卡住时视图陈旧一整天；
+#   - 定时触发时先查调度中心是否仍在运行，若在跑则跳过本次（遵守「同一时刻只有一个
+#     写库任务」铁律，等链尾自己刷）；手动触发默认强制刷新。
+#   - 30 分钟硬超时，避免无限卡住。
+# REFRESH 是幂等操作，与链尾刷新重复执行无副作用。
 name: 独立刷新主份额物化视图（fund_scores_main）
 
 on:
   workflow_dispatch:
+    inputs:
+      force:
+        description: '手动触发时跳过"调度中心运行中"检查，强制刷新'
+        type: boolean
+        default: true
+  schedule:
+    # 北京时间 07:30（UTC 23:30），低峰兜底
+    - cron: '30 23 * * *'
 
 jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      should_refresh: ${{ steps.check.outputs.should_refresh }}
+    steps:
+      - name: 判断是否应刷新（避开调度中心运行时）
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            echo "手动触发，force=$FORCE，直接刷新"
+            echo "should_refresh=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # 定时触发：查是否有仍在 in_progress/queued 的调度中心 run
+          running=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/data-center-orchestrator.yml/runs?status=in_progress&per_page=1" \
+            | python3 -c "import sys,json; print(json.load(sys.stdin).get('total_count',0))")
+          echo "调度中心运行中 run 数: $running"
+          if [ "$running" != "0" ]; then
+            echo "调度中心仍在运行，跳过本次兜底刷新（等链尾统一刷新）"
+            echo "should_refresh=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_refresh=true" >> "$GITHUB_OUTPUT"
+          fi
+
   refresh:
+    needs: guard
+    if: ${{ needs.guard.outputs.should_refresh == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
