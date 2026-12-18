@@ -2354,6 +2354,123 @@
           <tr><td class="meta-label">性能实测</td><td>单只 155～184ms、约 2KB。6 并发 + 200ms 全局限流 ≈ 4.9 只/秒；20 并发 + 去掉全局锁 ≈ <strong>94.9 只/秒</strong>（约 20 倍）。注意：仅加并发不改全局限流锁不会提速（限流锁是瓶颈）</td></tr>
           <tr><td class="meta-label">口径提醒</td><td>⚠️ <code>ENDNAV</code> / <code>FEGM</code> 是<strong>单份额</strong>口径：010377（A）ENDNAV=19.09 亿、010378（C）=7.15 亿，两者相加 26.24 亿才等于现库 <code>fund_scale</code>（pingzhongdata <code>Data_assetAllocation</code> 净资产末点，主体合并值 26.2381）。本站需要的是<strong>份额合并规模</strong>，不能直接用单只 ENDNAV 替换。本接口单请求只接受一个 FCODE、不返回同主体份额列表，<code>FundMNRank</code> 的 ENDNAV 同为单份额；若要取合并规模须先拿到同主体全部份额代码再求和。切换前本接口仅作登记/备用，不改动生产脚本与线上数值</td></tr>
         </table>
+        <p class="api-subtitle">全部返回字段（共 111 项，2026-12-18 实测）</p>
+        <table class="field-table">
+          <thead><tr><th>字段</th><th>含义</th></tr></thead>
+          <tbody>
+            <tr><td><code>FCODE</code></td><td>基金代码（裸码，无 .OF）</td></tr>
+            <tr><td><code>SHORTNAME</code></td><td>基金简称</td></tr>
+            <tr><td><code>FTYPE</code></td><td>基金类型（一级-二级，如 混合型-偏股）</td></tr>
+            <tr><td><code>FUNDTYPE</code></td><td>基金类型代码（002=混合型等）</td></tr>
+            <tr><td><code>FEATURE</code></td><td>基金特征标签代码（逗号分隔）</td></tr>
+            <tr><td><code>BFUNDTYPE</code></td><td>基础基金类型代码</td></tr>
+            <tr><td><code>PLTDATE</code></td><td>平台日期（通常 --）</td></tr>
+            <tr><td><code>ISEXCHG</code></td><td>是否场内基金（0=否）</td></tr>
+            <tr><td><code>FSRQ</code></td><td>净值日期（如 2026-12-17）</td></tr>
+            <tr><td><code>RZDF</code></td><td>日涨跌幅（%）</td></tr>
+            <tr><td><code>DWJZ</code></td><td>单位净值</td></tr>
+            <tr><td><code>ESTDIFF</code></td><td>估算偏差</td></tr>
+            <tr><td><code>SYI</code></td><td>累计净值（部分基金=单位净值）</td></tr>
+            <tr><td><code>LJJZ</code></td><td>累计净值</td></tr>
+            <tr><td><code>FTYI</code></td><td>近1年以外收益（通常 --）</td></tr>
+            <tr><td><code>TEYI</code></td><td>特定区间收益（通常 --）</td></tr>
+            <tr><td><code>TFYI</code></td><td>特定区间收益（通常 --）</td></tr>
+            <tr><td><code>SYL_Z</code></td><td>近1周收益（%）</td></tr>
+            <tr><td><code>SYL_Y</code></td><td>近1月收益（%）</td></tr>
+            <tr><td><code>SYL_3Y</code></td><td>近3月收益（%）</td></tr>
+            <tr><td><code>SYL_6Y</code></td><td>近6月收益（%）</td></tr>
+            <tr><td><code>SYL_1N</code></td><td>近1年收益（%）</td></tr>
+            <tr><td><code>SYL_2N</code></td><td>近2年收益（%）</td></tr>
+            <tr><td><code>SYL_3N</code></td><td>近3年收益（%）</td></tr>
+            <tr><td><code>SYL_JN</code></td><td>今年来收益（%）</td></tr>
+            <tr><td><code>SYL_LN</code></td><td>成立以来收益（%）</td></tr>
+            <tr><td><code>SGZT</code></td><td>申购状态（开放申购/限大额/暂停申购等）</td></tr>
+            <tr><td><code>SGZTMARK</code></td><td>申购状态说明（限大额时的上限描述）</td></tr>
+            <tr><td><code>SHZT</code></td><td>赎回状态</td></tr>
+            <tr><td><code>DUEDATE</code></td><td>封闭期到期日</td></tr>
+            <tr><td><code>PRSVPERIOD</code></td><td>封闭期</td></tr>
+            <tr><td><code>SOURCERATE</code></td><td>原费率（申购）</td></tr>
+            <tr><td><code>RATE</code></td><td>现费率（打折后申购费率）</td></tr>
+            <tr><td><code>MINSG</code></td><td>最小申购金额（元）</td></tr>
+            <tr><td><code>MAXSG</code></td><td>最大申购金额（元）</td></tr>
+            <tr><td><code>ISSBDATE</code></td><td>开始申购日期时间</td></tr>
+            <tr><td><code>ISSEDATE</code></td><td>结束申购日期时间</td></tr>
+            <tr><td><code>SUBSCRIBETIME</code></td><td>接口查询时间戳</td></tr>
+            <tr><td><code>RISKLEVEL</code></td><td>风险等级（1-5）</td></tr>
+            <tr><td><code>FEGM</code></td><td>基金份额（份，单份额口径）</td></tr>
+            <tr><td><code>ENDNAV</code></td><td>基金净资产（元，单份额口径；÷1e8=亿元）</td></tr>
+            <tr><td><code>RLEVEL_SZ</code></td><td>风险等级补充（-- 表示无）</td></tr>
+            <tr><td><code>JJGS</code></td><td>基金公司</td></tr>
+            <tr><td><code>JJGSID</code></td><td>基金公司ID</td></tr>
+            <tr><td><code>JJJL</code></td><td>基金经理（多人逗号分隔）</td></tr>
+            <tr><td><code>FUNDINVEST</code></td><td>前十大重仓股/债券名称（逗号分隔）</td></tr>
+            <tr><td><code>FUNDBONUS</code></td><td>基金分红信息（对象或 null）</td></tr>
+            <tr><td><code>ISHAREBONUS</code></td><td>是否有份额分红</td></tr>
+            <tr><td><code>FUNDTYPESE</code></td><td>基金类型细分（通常 null）</td></tr>
+            <tr><td><code>FUNDSUBJECTLIST</code></td><td>基金主题板块列表（对象数组）</td></tr>
+            <tr><td><code>FundSubjectURL</code></td><td>基金主题页链接</td></tr>
+            <tr><td><code>MINRG</code></td><td>最小赎回份额</td></tr>
+            <tr><td><code>SSBCFMDATA</code></td><td>申购确认天数标记</td></tr>
+            <tr><td><code>RDMCFMDATA</code></td><td>赎回确认天数标记</td></tr>
+            <tr><td><code>DRAWCFMDATA</code></td><td>赎回到账天数标记</td></tr>
+            <tr><td><code>TSRQ</code></td><td>定投日期（通常 --）</td></tr>
+            <tr><td><code>TTYPENAME</code></td><td>主题行业名称（指数基金有值，如 食品饮料）</td></tr>
+            <tr><td><code>TTYPE</code></td><td>主题行业代码（如 801120）</td></tr>
+            <tr><td><code>BAGTYPE</code></td><td>包装类型（0=普通）</td></tr>
+            <tr><td><code>CASHBUY</code></td><td>是否支持现金购买（1=是）</td></tr>
+            <tr><td><code>SALETOCASH</code></td><td>是否支持卖出到现金</td></tr>
+            <tr><td><code>STKTOCASH</code></td><td>是否支持股票转现金</td></tr>
+            <tr><td><code>STKEXCHG</code></td><td>是否支持场内交易</td></tr>
+            <tr><td><code>BUY</code></td><td>是否可购买（布尔）</td></tr>
+            <tr><td><code>ISSALES</code></td><td>是否正在销售</td></tr>
+            <tr><td><code>MINDT</code></td><td>定投最小金额</td></tr>
+            <tr><td><code>DTZT</code></td><td>定投状态标记</td></tr>
+            <tr><td><code>REALSGCODE</code></td><td>实际申购代码</td></tr>
+            <tr><td><code>QDTCODE</code></td><td>前端代码</td></tr>
+            <tr><td><code>BACKCODE</code></td><td>后端代码</td></tr>
+            <tr><td><code>ISNEW</code></td><td>是否新发（通常 --）</td></tr>
+            <tr><td><code>ISFNEW</code></td><td>是否首发（0=否）</td></tr>
+            <tr><td><code>ISNEWSH</code></td><td>是否新发份额</td></tr>
+            <tr><td><code>OPENTYPE</code></td><td>开放类型</td></tr>
+            <tr><td><code>KFR</code></td><td>客服相关信息</td></tr>
+            <tr><td><code>CYCLE</code></td><td>运作周期</td></tr>
+            <tr><td><code>_estabdate</code></td><td>成立日期（下划线前缀版本）</td></tr>
+            <tr><td><code>ESTABDATE</code></td><td>成立日期</td></tr>
+            <tr><td><code>OPESTART</code></td><td>开放起始日</td></tr>
+            <tr><td><code>OPEEND</code></td><td>开放结束日</td></tr>
+            <tr><td><code>OPEYIELD</code></td><td>运作期收益率</td></tr>
+            <tr><td><code>FIXINCOME</code></td><td>固定收益标记</td></tr>
+            <tr><td><code>APPOINTMENT</code></td><td>预约信息</td></tr>
+            <tr><td><code>APPOINTMENTURL</code></td><td>预约链接</td></tr>
+            <tr><td><code>ISABNORMAL</code></td><td>是否异常（0=正常）</td></tr>
+            <tr><td><code>YZBA</code></td><td>赎回到账时间描述（如 7个交易日左右）</td></tr>
+            <tr><td><code>FBYZQ</code></td><td>分红到账周期描述（如 一般3个月内）</td></tr>
+            <tr><td><code>KFSGSH</code></td><td>客服说明（如 基金公司公告为准）</td></tr>
+            <tr><td><code>ABNORMALDATE</code></td><td>异常日期</td></tr>
+            <tr><td><code>IPESTART1</code></td><td>预估收益起日</td></tr>
+            <tr><td><code>IPEEND1</code></td><td>预估收益止日</td></tr>
+            <tr><td><code>MINSBSG</code></td><td>最小申购（补充字段）</td></tr>
+            <tr><td><code>MINSBRG</code></td><td>最小赎回（补充字段）</td></tr>
+            <tr><td><code>TRADEMARKLIST</code></td><td>交易限制标记列表（如单日限购说明）</td></tr>
+            <tr><td><code>WARNLIST</code></td><td>风险提示列表</td></tr>
+            <tr><td><code>LISTTEXCH</code></td><td>上市交易所代码</td></tr>
+            <tr><td><code>INDEXCODE</code></td><td>跟踪指数代码（指数基金有值）</td></tr>
+            <tr><td><code>INDEXNAME</code></td><td>跟踪指数名称（如 中证白酒指数）</td></tr>
+            <tr><td><code>INDEXTEXCH</code></td><td>指数交易所代码</td></tr>
+            <tr><td><code>SSBCFDAY</code></td><td>申购确认日</td></tr>
+            <tr><td><code>LINKZSB</code></td><td>链接指数标记</td></tr>
+            <tr><td><code>UPGRADE</code></td><td>升级标记</td></tr>
+            <tr><td><code>TRIGGERCOND</code></td><td>触发条件</td></tr>
+            <tr><td><code>UDFCODE</code></td><td>自定义代码</td></tr>
+            <tr><td><code>UDFNAME</code></td><td>自定义名称</td></tr>
+            <tr><td><code>CURRENTDAYMARK</code></td><td>当日交易标记（如 今日15点前）</td></tr>
+            <tr><td><code>BUYMARK</code></td><td>购买标记</td></tr>
+            <tr><td><code>SHARP1</code></td><td>夏普比率（近1年）</td></tr>
+            <tr><td><code>MAXRETRA1</code></td><td>最大回撤（近1年，%）</td></tr>
+            <tr><td><code>STDDEV1</code></td><td>标准差（近1年，%）</td></tr>
+            <tr><td><code>FEGMRQ</code></td><td>净资产/份额对应报告期（如 2026-09-30）</td></tr>
+          </tbody>
+        </table>
       </div>
 
       <!-- tsdata -->

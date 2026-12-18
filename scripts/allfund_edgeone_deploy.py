@@ -43,7 +43,9 @@ def main():
     # 部署（用环境变量传 token，避免 token 出现在 ps）
     env = os.environ.copy()
     env['EDGEONE_PAGES_API_TOKEN'] = tok
-    cmd = ['npx', 'edgeone', 'pages', 'deploy', DIST_DIR, '-n', 'allfund', '-a', 'overseas']
+    # 正式域名 www.dachu.me 绑定的是 EdgeOne 项目 dachu；-n allfund 会部署到一个
+    # 全新的临时项目（allfund-xxx.edgeone.dev），线上域名不会更新（2026-12-18 踩坑）。
+    cmd = ['npx', 'edgeone', 'pages', 'deploy', DIST_DIR, '-n', 'dachu', '-a', 'overseas']
     print('▶', ' '.join(cmd[:5]) + ' ... (token 已通过 env 注入)')
     p = subprocess.run(cmd, env=env, cwd=ROOT)
     sys.exit(p.returncode)
