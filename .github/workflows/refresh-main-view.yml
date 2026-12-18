@@ -1,0 +1,42 @@
+# 独立刷新 fund_scores_main 物化视图（2026-12-18 事故修复）
+#
+# 背景：原刷新逻辑收口在 data-center-orchestrator.yml 链尾，依赖 25+ 个 job。
+# 2026-12-17 夜间链卡在 refresh-fund-scale-quarterly（12 小时未结束），
+# 链尾 REFRESH 始终没执行 → fund_scores_main 停在 12-16 旧快照，
+# 网站默认「主代码」模式读到旧数据，与东财数据源对不上。
+#
+# 本 workflow 提供「不依赖长链」的独立刷新入口：
+#   - 由运维/API 显式触发（workflow_dispatch），可随时纠正视图陈旧；
+#   - 与调度中心链尾刷新互不冲突（REFRESH 是幂等操作，重复执行无副作用）；
+#   - 30 分钟硬超时，避免再次无限卡住。
+# 注意：触发前需确认当前没有其他写库任务在运行（全局单写库铁律）。
+name: 独立刷新主份额物化视图（fund_scores_main）
+
+on:
+  workflow_dispatch:
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SUPABASE_PAT: ${{ secrets.SUPABASE_MGMT_TOKEN }}
+      SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+    steps:
+      - name: REFRESH MATERIALIZED VIEW public.fund_scores_main
+        run: |
+          python3 - <<'PY'
+          import json, os, time, urllib.request
+          pat = os.environ['SUPABASE_PAT']
+          ref = os.environ.get('SUPABASE_PROJECT_REF') or 'tqhtegazxykkqfcpejky'
+          url = f'https://api.supabase.com/v1/projects/{ref}/database/query'
+          payload = json.dumps({'query': 'REFRESH MATERIALIZED VIEW public.fund_scores_main'}).encode('utf-8')
+          req = urllib.request.Request(url, data=payload, method='POST', headers={
+              'Authorization': f'Bearer {pat}',
+              'Content-Type': 'application/json',
+              'User-Agent': 'allfund-refresh-view',
+          })
+          t = time.time()
+          with urllib.request.urlopen(req, timeout=600) as r:
+              print(r.read().decode('utf-8') or 'refresh ok', f'{time.time()-t:.1f}s')
+          PY
