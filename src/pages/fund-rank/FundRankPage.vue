@@ -413,6 +413,20 @@
           <button class="export-btn" @click="exportCsv">导出 CSV</button>
         </span>
       </div>
+
+      <!-- 后台补齐全量进度：首屏 1000 条秒开，剩余批次串行补齐，可中断/续传 -->
+      <div class="backfill-bar" v-if="backfill">
+        <span class="backfill-text" v-if="backfill.error">
+          补齐中断：已加载 {{ funds.length }} / {{ backfill.total || '?' }} 只
+        </span>
+        <span class="backfill-text" v-else>
+          后台补齐全量中：已加载 {{ backfill.loaded }} / {{ backfill.total || '统计中…' }} 只
+        </span>
+        <span class="backfill-actions">
+          <button v-if="backfill.error" class="backfill-btn" type="button" @click="continueBackfill">继续补齐</button>
+          <button class="backfill-btn" type="button" @click="stopBackfill">停止补齐</button>
+        </span>
+      </div>
     </div>
 
     <!-- 基金列表 - 桌面端：横向表格 -->
@@ -583,8 +597,8 @@
       </div>
     </div>
 
-    <!-- 已加载完全部：筛选结果已自动按批拉全，不再需要手动点「加载更多」 -->
-    <div class="loaded-all" v-if="funds.length > 0 && dataLoaded && !loading">
+    <!-- 已加载完全部：后台补齐结束后才显示，避免首屏 1000 条时误导 -->
+    <div class="loaded-all" v-if="funds.length > 0 && dataLoaded && !loading && !backfill">
       已加载全部 <strong>{{ funds.length }}</strong> 只
     </div>
 
@@ -1248,7 +1262,12 @@ const sortDir = ref('desc')        // 客户端排序方向
 // PostgREST 单次 range 上限仍是 1000，由 loadData 按批串行追加（offset 递增），
 // 直到返回不足一页；MAX_AUTO_PAGES 是防呆上限（10000 条），避免异常条件无限打库。
 const PAGE_SIZE = 1000
-const MAX_AUTO_PAGES = 40   // 40000 条 > 全库 32580 只，任何筛选都能一次拉全
+const MAX_AUTO_PAGES = 40   // 40000 条 > 全库 32580 只，任何筛选都能拉全
+// 后台补齐状态：首屏只等第 1 批（1000 条）秒开，剩余批次由 runBackfill 串行补齐，
+// 进度实时可见；loadSeq 作代次令牌，用户改条件/重新筛选时旧循环立即退出，不再打库。
+const backfill = ref(null)  // { loaded, total, error }
+let loadSeq = 0
+let backfillParams = null
 const loading = ref(false)
 const dataLoaded = ref(false)
 const loadError = ref(false)
@@ -1521,6 +1540,9 @@ function withTimeout(promise, ms) {
 }
 
 async function loadData(reset = true, _retryCount = 0) {
+  // 代次令牌：每次新查询递增，旧查询/后台补齐循环检测到代次变化立即退出，不再打库
+  const seq = ++loadSeq
+  backfill.value = null
   // 任何一次真实查询都意味着当前暂存的筛选条件已生效，清掉分类待应用标记
   categoryDirty.value = false
   if (loading.value && _retryCount === 0) return
@@ -1600,37 +1622,35 @@ async function loadData(reset = true, _retryCount = 0) {
     // 因此不再跳过（2026-11-09 修复「筛选结果只显示已加载 1000 只」）。
     // 不阻塞列表加载；结果回来后响应式更新 totalCount（失败则保持 null，回退 funds.length）。
     fetchFundScoresCount(queryParams)
-      .then(cnt => { if (cnt != null) totalCount.value = cnt })
+      .then(cnt => {
+        if (cnt != null && seq === loadSeq) {
+          totalCount.value = cnt
+          if (backfill.value) backfill.value.total = cnt
+        }
+      })
       .catch(() => {})
 
-    // 自动串行拉全全部筛选结果（2026-12-22）：每批 1000 条（PostgREST 单次 range 上限），
-    // 按 offset 串行追加、不打并发，保护免费 Supabase 实例；某批不足一页即到末尾。
-    let allData = []
-    let serverCount = null
-    for (let p = 1; p <= MAX_AUTO_PAGES; p++) {
-      const batch = await withTimeout(
-        fetchFundScores({ ...queryParams, page: p, pageSize: PAGE_SIZE }),
-        LOAD_TIMEOUT_MS
-      )
-      if (!batch || !batch.data) break
-      if (batch.count != null) serverCount = batch.count
-      allData = allData.concat(batch.data)
-      if (batch.data.length < PAGE_SIZE) break
-    }
-    const result = { data: allData, count: serverCount }
-
-    if (result.data) {
-      // 服务端过滤后的真实总数（已含 t0/t1/search 及下推的 ETF/LOF/定开/申购状态/±20%）
-      if (result.count != null) totalCount.value = result.count
-      // 前端补充筛选：仅「场内」无法服务端下推（份额类别已改为服务端 regex 下推）
-      let filtered = result.data
-      // 场内（ETF不含联接/LOF/REITs → 是；其余含ETF联接 → 否）
-      if (filterCN.value === '1') filtered = filtered.filter(f => isExchangeListed(f.n))
-      if (filterCN.value === '0') filtered = filtered.filter(f => !isExchangeListed(f.n))
-
-      funds.value = reset ? filtered : funds.value.concat(filtered)
+    // 首屏只等第 1 批（1000 条）秒开；剩余批次交给 runBackfill 在后台串行补齐。
+    // 每批 1000 条对齐 PostgREST 单次 range 上限，串行追加不打并发，保护免费实例。
+    const first = await withTimeout(
+      fetchFundScores({ ...queryParams, page: 1, pageSize: PAGE_SIZE }),
+      LOAD_TIMEOUT_MS
+    )
+    if (seq !== loadSeq) return
+    if (first.data) {
+      if (first.count != null) totalCount.value = first.count
+      funds.value = applyClientFilters(first.data)
+      const total = totalCount.value
+      const maxPages = total ? Math.min(MAX_AUTO_PAGES, Math.ceil(total / PAGE_SIZE)) : MAX_AUTO_PAGES
+      if (maxPages > 1 && first.data.length >= PAGE_SIZE) {
+        // 不 await：首屏立即渲染，后台继续拉第 2..N 批
+        backfillParams = queryParams
+        backfill.value = { loaded: first.data.length, total, error: false }
+        runBackfill(seq, queryParams, 2, total)
+      }
     }
   } catch (e) {
+    if (seq !== loadSeq) return
     console.error('[fund-rank] load error', e)
     if (_retryCount < MAX_RETRIES) {
       // 自动重试一次（网络抖动 / DNS / 限流等瞬时问题）
@@ -1639,9 +1659,59 @@ async function loadData(reset = true, _retryCount = 0) {
     }
     loadError.value = true
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
     dataLoaded.value = true
   }
+}
+
+/** 场内是/否无法服务端下推，前端逐批补充过滤（与原来单批逻辑一致） */
+function applyClientFilters(rows) {
+  if (filterCN.value === '1') return rows.filter(f => isExchangeListed(f.n))
+  if (filterCN.value === '0') return rows.filter(f => !isExchangeListed(f.n))
+  return rows
+}
+
+/** 后台串行补齐剩余批次：实时更新进度，失败即停保留已加载，可点「继续补齐」 */
+async function runBackfill(seq, queryParams, startPage, total) {
+  const maxPages = total ? Math.min(MAX_AUTO_PAGES, Math.ceil(total / PAGE_SIZE)) : MAX_AUTO_PAGES
+  let loaded = backfill.value ? backfill.value.loaded : (startPage - 1) * PAGE_SIZE
+  for (let p = startPage; p <= maxPages; p++) {
+    // 用户改了筛选条件或点了「停止补齐」：立即退出，不再继续打库
+    if (seq !== loadSeq) return
+    try {
+      const batch = await withTimeout(
+        fetchFundScores({ ...queryParams, page: p, pageSize: PAGE_SIZE }),
+        LOAD_TIMEOUT_MS
+      )
+      if (seq !== loadSeq) return
+      if (!batch || !batch.data || !batch.data.length) break
+      funds.value = funds.value.concat(applyClientFilters(batch.data))
+      loaded += batch.data.length
+      backfill.value = { loaded, total, error: false }
+      if (batch.data.length < PAGE_SIZE) break
+    } catch (e) {
+      console.error('[fund-rank] backfill error', e)
+      if (seq === loadSeq) backfill.value = { loaded, total, error: true }
+      return
+    }
+  }
+  if (seq === loadSeq && backfill.value && !backfill.value.error) backfill.value = null
+}
+
+/** 补齐中断后从断点继续 */
+function continueBackfill() {
+  if (!backfillParams || !backfill.value || !backfill.value.error) return
+  const seq = ++loadSeq
+  const startPage = Math.floor(backfill.value.loaded / PAGE_SIZE) + 1
+  const total = backfill.value.total
+  backfill.value = { loaded: backfill.value.loaded, total, error: false }
+  runBackfill(seq, backfillParams, startPage, total)
+}
+
+/** 停止补齐：代次递增，后台循环下一批前退出，已加载数据保留在表格里 */
+function stopBackfill() {
+  loadSeq++
+  backfill.value = null
 }
 
 function buildSearchText() {
@@ -2436,6 +2506,18 @@ onUnmounted(() => {
   padding: var(--space-sm) var(--space-md); background: #f3f2f1;
   border-top: 1px solid var(--border);
 }
+/* 后台补齐全量进度条（gov.uk 方角风格） */
+.backfill-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-md);
+  padding: 6px var(--space-md); background: #e8f0fe;
+  border-bottom: 1px solid #1d70b8; font-size: 13px; color: #0b0c0c;
+}
+.backfill-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.backfill-btn {
+  padding: 2px 10px; font-size: 12px; font-family: inherit;
+  color: #1d70b8; background: #ffffff; border: 1px solid #1d70b8; cursor: pointer;
+}
+.backfill-btn:hover { background: #f3f2f1; }
 .filter-result-left { display: flex; align-items: center; gap: var(--space-md); flex-wrap: wrap; }
 .filter-result-count { font-size: 16px; color: var(--text-secondary); }
 .filter-result-count strong { color: #0b0c0c; font-weight: 700; }
