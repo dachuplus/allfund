@@ -854,7 +854,7 @@
 </template>
 
 <script setup>
-import { ref, computed, reactive, onMounted, onUnmounted, onActivated, nextTick, watch } from 'vue'
+import { ref, shallowRef, computed, reactive, onMounted, onUnmounted, onActivated, nextTick, watch } from 'vue'
 import { fetchFundScores, fetchFundScoresCount, fetchFundMeta, fetchFundCategories, fetchFundTags, HOLDING_PERIOD_OPTIONS, HOLDING_NO_LIMIT, INVEST_STYLE_OPTIONS, INVEST_STYLE_UNDISCLOSED, TAG_TYPE_CONCEPT, TAG_TYPE_INDUSTRY, TAG_UNDISCLOSED } from '../../api/data.js'
 import { fmtScore, fmtRet, fmtRetPlain, fmtDD, fmtSR, fmtScale, fmtFundScale, fmtScaleGrowth, fmtManageFee, scoreColor } from '../../utils/format.js'
 import { addFundToPortfolio } from '../../api/user-data'
@@ -1048,7 +1048,9 @@ function onTableBodyScroll() {
 function onResize() { isMobile.value = window.innerWidth < 641; syncTableScrollWidth() }
 
 // ========== 状态 ==========
-const funds = ref([])
+// shallowRef：全量补齐时数组可达 1.6 万+ 对象，ref 会递归把每个字段转成 Proxy（数十万代理对象），
+// 多标签页同时开文章编辑器时极易吃满内存；基金行只整体替换/concat，不原地改字段，用浅响应式即可。
+const funds = shallowRef([])
 watch([funds, isMobile, displayPeriods], syncTableScrollWidth)
 const meta = ref({})
 const metaLoading = ref(false)
@@ -1540,12 +1542,13 @@ function withTimeout(promise, ms) {
 }
 
 async function loadData(reset = true, _retryCount = 0) {
-  // 代次令牌：每次新查询递增，旧查询/后台补齐循环检测到代次变化立即退出，不再打库
-  const seq = ++loadSeq
-  backfill.value = null
   // 任何一次真实查询都意味着当前暂存的筛选条件已生效，清掉分类待应用标记
   categoryDirty.value = false
   if (loading.value && _retryCount === 0) return
+  // 代次令牌：每次新查询递增，旧查询/后台补齐循环检测到代次变化立即退出，不再打库
+  // 必须放在 loading 守卫之后，否则连点确认会白白递增并让当前查询的 finally 无法清 loading
+  const seq = ++loadSeq
+  backfill.value = null
   loading.value = true
   loadError.value = false
   // 切换筛选条件时先清空旧总数，加载期间回退到已加载条数，避免残留上一筛选的真实总数
