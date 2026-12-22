@@ -583,13 +583,8 @@
       </div>
     </div>
 
-    <!-- 加载更多 -->
-    <div class="load-more" v-if="hasMore && funds.length > 0" @click="loadMore">
-      {{ loading ? '加载中...' : '加载更多' }}
-    </div>
-
-    <!-- 已加载完全部 -->
-    <div class="loaded-all" v-if="!hasMore && funds.length > 0 && dataLoaded">
+    <!-- 已加载完全部：筛选结果已自动按批拉全，不再需要手动点「加载更多」 -->
+    <div class="loaded-all" v-if="funds.length > 0 && dataLoaded && !loading">
       已加载全部 <strong>{{ funds.length }}</strong> 只
     </div>
 
@@ -1249,9 +1244,11 @@ const activeTab = ref('score')      // 选品-基金视图：默认显示「评�
 const sortAsc = ref(false)        // 靠谱指数排序方向（false=降序，true=升序）
 const sortField = ref('')          // 客户端排序列（非评分列）：'c'|'n'|'equityPct'|'bondPct'
 const sortDir = ref('desc')        // 客户端排序方向
-const page = ref(1)
-const pageSize = 1000   // 首屏默认 1000 只（原 100，按用户 2026-08-26 反馈调整）；PostgREST 单次 range 上限 1000，正好对齐
-const hasMore = ref(false)
+// 2026-12-22：不再把「已加载」限制在 1000 只，改为自动拉全筛选结果。
+// PostgREST 单次 range 上限仍是 1000，由 loadData 按批串行追加（offset 递增），
+// 直到返回不足一页；MAX_AUTO_PAGES 是防呆上限（10000 条），避免异常条件无限打库。
+const PAGE_SIZE = 1000
+const MAX_AUTO_PAGES = 40   // 40000 条 > 全库 32580 只，任何筛选都能一次拉全
 const loading = ref(false)
 const dataLoaded = ref(false)
 const loadError = ref(false)
@@ -1529,7 +1526,6 @@ async function loadData(reset = true, _retryCount = 0) {
   if (loading.value && _retryCount === 0) return
   loading.value = true
   loadError.value = false
-  if (reset) page.value = 1
   // 切换筛选条件时先清空旧总数，加载期间回退到已加载条数，避免残留上一筛选的真实总数
   if (reset) totalCount.value = null
 
@@ -1574,8 +1570,6 @@ async function loadData(reset = true, _retryCount = 0) {
       holdingPeriods: filterHolding.value.length ? filterHolding.value : undefined,
       kKey: currentPeriod.value,
       sortAsc: sortAsc.value,
-      page: page.value,
-      pageSize,
       etf: filterETF.value || undefined,
       lof: filterLOF.value || undefined,
       dk: filterDK.value || undefined,
@@ -1609,8 +1603,21 @@ async function loadData(reset = true, _retryCount = 0) {
       .then(cnt => { if (cnt != null) totalCount.value = cnt })
       .catch(() => {})
 
-    // t0（一级分类）/ t1（二级分类 t1_tt）直接来自 fund_scores，服务端按总表过滤
-    const result = await withTimeout(fetchFundScores(queryParams), LOAD_TIMEOUT_MS)
+    // 自动串行拉全全部筛选结果（2026-12-22）：每批 1000 条（PostgREST 单次 range 上限），
+    // 按 offset 串行追加、不打并发，保护免费 Supabase 实例；某批不足一页即到末尾。
+    let allData = []
+    let serverCount = null
+    for (let p = 1; p <= MAX_AUTO_PAGES; p++) {
+      const batch = await withTimeout(
+        fetchFundScores({ ...queryParams, page: p, pageSize: PAGE_SIZE }),
+        LOAD_TIMEOUT_MS
+      )
+      if (!batch || !batch.data) break
+      if (batch.count != null) serverCount = batch.count
+      allData = allData.concat(batch.data)
+      if (batch.data.length < PAGE_SIZE) break
+    }
+    const result = { data: allData, count: serverCount }
 
     if (result.data) {
       // 服务端过滤后的真实总数（已含 t0/t1/search 及下推的 ETF/LOF/定开/申购状态/±20%）
@@ -1622,7 +1629,6 @@ async function loadData(reset = true, _retryCount = 0) {
       if (filterCN.value === '0') filtered = filtered.filter(f => !isExchangeListed(f.n))
 
       funds.value = reset ? filtered : funds.value.concat(filtered)
-      hasMore.value = result.data.length >= pageSize
     }
   } catch (e) {
     console.error('[fund-rank] load error', e)
@@ -2141,13 +2147,6 @@ function exportCsv() {
   document.body.removeChild(a)
   URL.revokeObjectURL(url)
   toast(`已导出 ${rows.length} 只基金`, 'success')
-}
-
-function loadMore() {
-  if (!loading.value && hasMore.value) {
-    page.value++
-    loadData(false)
-  }
 }
 
 function openDetail(fund) {
