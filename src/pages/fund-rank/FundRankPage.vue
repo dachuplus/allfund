@@ -63,6 +63,15 @@
       </button>
     </div>
     <div class="filter-hint">修改以上任一条件后，点击「确认筛选」生效（周期/列排序、刷新按钮保持即时生效）</div>
+    <!-- 当前生效条件摘要：条件收进弹窗后，必须能一眼看清是哪个条件把结果筛空 -->
+    <div class="filter-active-summary">
+      <span class="summary-label">生效条件：</span>
+      <template v-if="activeFilterSummary.length">
+        <span class="summary-chip" v-for="c in activeFilterSummary" :key="c">{{ c }}</span>
+      </template>
+      <span class="summary-none" v-else>无额外筛选</span>
+      <button class="summary-reset" type="button" @click="resetAllFilters">清空全部筛选</button>
+    </div>
 
     <!-- 筛选区 -->
     <div class="filter-section">
@@ -1936,6 +1945,80 @@ const activeMoreFilterCount = computed(() => {
   return n
 })
 
+/** 当前生效的全部筛选条件摘要：条件收进弹窗后，必须能一眼看清是哪个条件把结果筛空 */
+const activeFilterSummary = computed(() => {
+  const out = []
+  if (searchText.value) out.push(`关键词：${searchText.value}`)
+  // 分类：特别标出「未勾选」这种必然 0 结果的误操作态
+  if (selectAllT0.value) {
+    out.push('分类：全部')
+  } else if (!filterT0.value.length) {
+    out.push('分类：未勾选（结果必为空）')
+  } else {
+    const parts = filterT0.value.map(k => {
+      const t1s = t1All.value[k] ? [] : (t1ByGroup.value[k] || [])
+      return t1s.length ? `${k}·${t1s.join('/')}` : `${k}·全部`
+    })
+    out.push('分类：' + parts.join('、'))
+  }
+  // 更多筛选：只列非默认项，避免默认就满屏
+  if (filterSC.value.length && !(filterSC.value.length === 1 && filterSC.value[0] === 'MAIN')) {
+    out.push('份额：' + filterSC.value.join('/'))
+  }
+  if (filterHolding.value.length && !(filterHolding.value.length === 1 && filterHolding.value[0] === HOLDING_NO_LIMIT)) {
+    out.push('持有期：' + filterHolding.value.join('/'))
+  }
+  const flagLabels = [
+    ['ETF', filterETF], ['LOF', filterLOF], ['FOF', filterFOF], ['指增', filterZZ],
+    ['定开', filterDK], ['异常', filterAnomaly], ['场内', filterCN], ['20%', filterDailyLimit],
+  ]
+  for (const [label, r] of flagLabels) {
+    const v = r.value
+    if (!v || (label === '定开' && v === DEFAULT_MORE_FILTERS.dk)) continue
+    out.push(`${label}：${v === '1' ? '是' : '否'}`)
+  }
+  if (filterSG.value) out.push('申购：' + (filterSG.value === '1' ? '可申购' : '暂停申购'))
+  if (scaleCustom.value) {
+    if (filterScaleMin.value !== '' || filterScaleMax.value !== '') {
+      out.push(`规模：${filterScaleMin.value || '0'}~${filterScaleMax.value || '∞'}亿`)
+    }
+  } else if (scalePicks.value.length !== 1 || scalePicks.value[0] !== DEFAULT_MORE_FILTERS.scalePicks[0]) {
+    out.push('规模：' + (scalePicks.value.length
+      ? scalePicks.value.map(k => SCALE_PRESETS.find(p => p.key === k)?.label || k).join('/')
+      : '不限'))
+  }
+  for (const [label, mn, mx] of [
+    ['股票仓位', filterStockMin, filterStockMax],
+    ['债券仓位', filterBondMin, filterBondMax],
+    ['货币仓位', filterCashMin, filterCashMax],
+    ['机构比例', filterInstMin, filterInstMax],
+  ]) {
+    if (mn.value !== '' || mx.value !== '') out.push(`${label}：${mn.value || '0'}~${mx.value || '∞'}%`)
+  }
+  if (filterInvestStyle.value.length) out.push('投资风格：' + filterInvestStyle.value.join('/'))
+  if (filterConceptTags.value.length) out.push('概念：' + (filterConceptTags.value.length > 3 ? filterConceptTags.value.length + '个' : filterConceptTags.value.join('/')))
+  if (filterIndustryTags.value.length) out.push('行业：' + (filterIndustryTags.value.length > 3 ? filterIndustryTags.value.length + '个' : filterIndustryTags.value.join('/')))
+  const fs = [...filterFundStatus.value].sort().join('/')
+  if (fs !== '正常') out.push('状态：' + (fs || '未勾选'))
+  if (weightsModified.value) out.push('评分指标：自定义权重')
+  return out
+})
+
+/** 一键恢复全部默认筛选并重新查询 */
+function resetAllFilters() {
+  searchText.value = ''
+  selectAllT0.value = false
+  filterT0.value = ['混合型']
+  t1ByGroup.value = { '混合型': ['混合型-偏股'] }
+  t1All.value = {}
+  clearMoreFilters()
+  resetWeights()
+  showCategoryFilter.value = false
+  showMoreFilter.value = false
+  showScoreIndicator.value = false
+  loadData(true)
+}
+
 function switchPeriod(key) {
   sortField.value = ''  // 切换到服务端排序，清除客户端排序
   if (currentPeriod.value === key) {
@@ -2163,6 +2246,22 @@ onUnmounted(() => {
   padding: 4px var(--space-md) 8px; background: #ffffff;
   font-size: 12px; color: #505a5f; border-bottom: 1px solid var(--border);
 }
+.filter-active-summary {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 4px var(--space-md) 8px; background: #ffffff;
+  font-size: 12px; color: #505a5f; border-bottom: 1px solid var(--border);
+}
+.summary-label { font-weight: 700; color: var(--text-primary); }
+.summary-chip {
+  display: inline-block; padding: 1px 6px;
+  border: 1px solid #b1b4b6; background: #f3f2f1; color: #0b0c0c;
+}
+.summary-none { color: var(--text-secondary); }
+.summary-reset {
+  margin-left: auto; padding: 2px 8px; font-size: 12px; font-family: inherit;
+  color: #1d70b8; background: transparent; border: 1px solid #1d70b8; cursor: pointer;
+}
+.summary-reset:hover { background: #f3f2f1; }
 .weight-dot {
   display: inline-block; width: 8px; height: 8px; flex: 0 0 auto;
   background: #1d70b8;
