@@ -28,9 +28,10 @@
     <!-- 基金评分主区 -->
     <div v-show="activeTab === 'score'">
 
-    <!-- 顶部：搜索（用「搜索」按钮提交，不用回车 —— 中文输入法选词的 Enter
-         会误触发 @keyup.enter，导致每选一次候选词就发一次全表查询把页面卡死） -->
-    <div class="top-bar">
+    <!-- 统一筛选栏（2026-12-22 重构）：搜索 / 基金分类 / 更多筛选 / 评分指标 四个前置条件平级，
+         任一条件修改都只暂存状态，点右侧「确认筛选」才一次性查询，避免每点一次就全表扫描。
+         搜索框回车不再直接搜索（中文输入法选词的 Enter 也会冒泡，历史上会连发多次全表查询）。 -->
+    <div class="filter-control-bar">
       <div class="search-box">
         <input
           class="search-input"
@@ -40,63 +41,74 @@
           @compositionstart="onCompositionStart"
           @compositionend="onCompositionEnd"
         />
-        <span class="search-clear" v-if="searchText" @click="clearSearch">✕</span>
+        <span class="search-clear" v-if="searchText" @click="clearSearchDraft">✕</span>
       </div>
-      <button class="search-btn" type="button" :disabled="loading" @click="doSearch">
-        {{ loading ? '搜索中…' : '搜索' }}
+      <div class="filter-action-btn" @click="openCategoryFilter">
+        <span>基金分类</span>
+        <span class="more-badge" v-if="activeCategoryCount">{{ activeCategoryCount }}</span>
+        <span class="toggle-arrow">▾</span>
+      </div>
+      <div class="filter-action-btn" @click="openMoreFilter">
+        <span>更多筛选</span>
+        <span class="more-badge" v-if="activeMoreFilterCount">{{ activeMoreFilterCount }}</span>
+        <span class="toggle-arrow">▾</span>
+      </div>
+      <div class="filter-action-btn" @click="openScoreIndicator">
+        <span>评分指标</span>
+        <span class="weight-dot" v-if="weightsModified" title="已自定义权重"></span>
+        <span class="toggle-arrow">▾</span>
+      </div>
+      <button class="confirm-filter-btn" type="button" :disabled="loading" @click="confirmAllFilters">
+        {{ loading ? '筛选中…' : '确认筛选' }}
       </button>
     </div>
+    <div class="filter-hint">修改以上任一条件后，点击「确认筛选」生效（周期/列排序、刷新按钮保持即时生效）</div>
 
     <!-- 筛选区 -->
     <div class="filter-section">
-      <!-- 一级分类（多选勾选框，来自 fund_scores.t0） -->
-      <div class="filter-row">
-        <span class="filter-label">一级分类</span>
-        <div class="filter-chips">
-          <div class="filter-chip check-chip" :class="{ active: selectAllT0 }" @click="clearT0">
-            <span class="check-box" :class="{ checked: selectAllT0 }"></span>全部
-          </div>
-          <div v-for="item in t0List" :key="item.value" class="filter-chip check-chip" :class="{ active: isT0Checked(item.value) }" @click="toggleT0(item.value)">
-            <span class="check-box" :class="{ checked: isT0Checked(item.value) }"></span>{{ item.label }}<span class="chip-cnt" v-if="item.cnt">{{ item.cnt }}</span>
-          </div>
-        </div>
-      </div>
+      <!-- 基金分类弹窗（2026-12-22：与更多筛选/评分指标平级，勾选只暂存，统一确认才查询） -->
+      <Teleport to="body">
+        <template v-if="showCategoryFilter">
+          <div class="mask" @click="cancelCategoryFilter"></div>
+          <div class="more-modal category-modal">
+            <div class="more-modal-header">
+              <span class="more-modal-title">基金分类</span>
+              <span class="more-modal-close" @click="cancelCategoryFilter">&#x2715;</span>
+            </div>
+            <div class="more-modal-body">
+              <!-- 一级分类（多选勾选框，来自 fund_scores.t0） -->
+              <div class="filter-row">
+                <span class="filter-label">一级分类</span>
+                <div class="filter-chips">
+                  <div class="filter-chip check-chip" :class="{ active: selectAllT0 }" @click="clearT0">
+                    <span class="check-box" :class="{ checked: selectAllT0 }"></span>全部
+                  </div>
+                  <div v-for="item in t0List" :key="item.value" class="filter-chip check-chip" :class="{ active: isT0Checked(item.value) }" @click="toggleT0(item.value)">
+                    <span class="check-box" :class="{ checked: isT0Checked(item.value) }"></span>{{ item.label }}<span class="chip-cnt" v-if="item.cnt">{{ item.cnt }}</span>
+                  </div>
+                </div>
+              </div>
 
-      <!-- 二级分类（默认全部铺开，按一级分组，组内多选勾选框） -->
-      <div v-for="t0 in t0List" :key="'t1grp-' + t0.value" class="filter-row t1-group-row" v-show="(t1Map[t0.value] || []).length > 0">
-        <span class="filter-label t1-group-label">{{ t0.value }}</span>
-        <div class="filter-chips">
-          <div class="filter-chip check-chip" :class="{ active: selectAllT0 || !!t1All[t0.value] }" @click="toggleT1All(t0.value)">
-            <span class="check-box" :class="{ checked: selectAllT0 || !!t1All[t0.value] }"></span>全部
+              <!-- 二级分类（按一级分组，组内多选勾选框） -->
+              <div v-for="t0 in t0List" :key="'t1grp-' + t0.value" class="filter-row t1-group-row" v-show="(t1Map[t0.value] || []).length > 0">
+                <span class="filter-label t1-group-label">{{ t0.value }}</span>
+                <div class="filter-chips">
+                  <div class="filter-chip check-chip" :class="{ active: selectAllT0 || !!t1All[t0.value] }" @click="toggleT1All(t0.value)">
+                    <span class="check-box" :class="{ checked: selectAllT0 || !!t1All[t0.value] }"></span>全部
+                  </div>
+                  <div v-for="item in (t1Map[t0.value] || [])" :key="item.value" class="filter-chip check-chip" :class="{ active: isT1Checked(item.value, t0.value) }" @click="toggleT1(item.value, t0.value)">
+                    <span class="check-box" :class="{ checked: isT1Checked(item.value, t0.value) }"></span>{{ item.label }}<span class="chip-cnt" v-if="item.cnt">{{ item.cnt }}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="more-modal-footer">
+              <button class="btn-reset" @click="resetCategoryFilter">重置</button>
+              <button class="btn-confirm" @click="confirmCategoryDraft">完成</button>
+            </div>
           </div>
-          <div v-for="item in (t1Map[t0.value] || [])" :key="item.value" class="filter-chip check-chip" :class="{ active: isT1Checked(item.value, t0.value) }" @click="toggleT1(item.value, t0.value)">
-            <span class="check-box" :class="{ checked: isT1Checked(item.value, t0.value) }"></span>{{ item.label }}<span class="chip-cnt" v-if="item.cnt">{{ item.cnt }}</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- 分类确认（2026-12-05）：勾选分类只记状态，点「应用筛选」才查询，避免每点一次就查一次 -->
-      <div class="filter-apply-row">
-        <button class="filter-apply-btn" :class="{ dirty: categoryDirty }" @click="applyCategoryFilter">
-          {{ categoryDirty ? '应用筛选' : '已应用' }}
-        </button>
-        <span v-if="categoryDirty" class="filter-apply-hint">分类已更改，点「应用筛选」生效</span>
-      </div>
-
-      <!-- 更多筛选（弹窗入口） -->
-      <div class="filter-actions-row">
-        <div class="filter-action-btn" @click="openMoreFilter">
-          <span>更多筛选</span>
-          <span class="more-badge" v-if="activeMoreFilterCount">{{ activeMoreFilterCount }}</span>
-          <span class="toggle-arrow">▾</span>
-        </div>
-
-        <!-- 评分指标（弹窗入口） -->
-        <div class="filter-action-btn" @click="showScoreIndicator = true">
-          <span>评分指标</span>
-          <span class="toggle-arrow">▾</span>
-        </div>
-      </div>
+        </template>
+      </Teleport>
 
       <!-- 更多筛选弹窗 -->
       <Teleport to="body">
@@ -287,9 +299,9 @@
               <div class="filter-row" v-if="scaleCustom">
                 <span class="filter-label">自定义</span>
                 <div class="filter-scale-range">
-                  <input type="number" class="scale-input" v-model="filterScaleMin" placeholder="最小" @input="onScaleInput" @keyup.enter="applyMoreFilters" />
+                  <input type="number" class="scale-input" v-model="filterScaleMin" placeholder="最小" @input="onScaleInput" />
                   <span class="scale-dash">—</span>
-                  <input type="number" class="scale-input" v-model="filterScaleMax" placeholder="最大" @input="onScaleInput" @keyup.enter="applyMoreFilters" />
+                  <input type="number" class="scale-input" v-model="filterScaleMax" placeholder="最大" @input="onScaleInput" />
                   <span class="scale-unit">亿</span>
                 </div>
               </div>
@@ -298,9 +310,9 @@
               <div class="filter-row">
                 <span class="filter-label">股票仓位</span>
                 <div class="filter-scale-range">
-                  <input type="number" class="scale-input" v-model="filterStockMin" placeholder="最小" @keyup.enter="applyMoreFilters" />
+                  <input type="number" class="scale-input" v-model="filterStockMin" placeholder="最小" />
                   <span class="scale-dash">—</span>
-                  <input type="number" class="scale-input" v-model="filterStockMax" placeholder="最大" @keyup.enter="applyMoreFilters" />
+                  <input type="number" class="scale-input" v-model="filterStockMax" placeholder="最大" />
                   <span class="scale-unit">%</span>
                 </div>
               </div>
@@ -309,9 +321,9 @@
               <div class="filter-row">
                 <span class="filter-label">债券仓位</span>
                 <div class="filter-scale-range">
-                  <input type="number" class="scale-input" v-model="filterBondMin" placeholder="最小" @keyup.enter="applyMoreFilters" />
+                  <input type="number" class="scale-input" v-model="filterBondMin" placeholder="最小" />
                   <span class="scale-dash">—</span>
-                  <input type="number" class="scale-input" v-model="filterBondMax" placeholder="最大" @keyup.enter="applyMoreFilters" />
+                  <input type="number" class="scale-input" v-model="filterBondMax" placeholder="最大" />
                   <span class="scale-unit">%</span>
                 </div>
               </div>
@@ -320,9 +332,9 @@
               <div class="filter-row">
                 <span class="filter-label">货币仓位</span>
                 <div class="filter-scale-range">
-                  <input type="number" class="scale-input" v-model="filterCashMin" placeholder="最小" @keyup.enter="applyMoreFilters" />
+                  <input type="number" class="scale-input" v-model="filterCashMin" placeholder="最小" />
                   <span class="scale-dash">—</span>
-                  <input type="number" class="scale-input" v-model="filterCashMax" placeholder="最大" @keyup.enter="applyMoreFilters" />
+                  <input type="number" class="scale-input" v-model="filterCashMax" placeholder="最大" />
                   <span class="scale-unit">%</span>
                 </div>
               </div>
@@ -331,9 +343,9 @@
               <div class="filter-row">
                 <span class="filter-label">机构比例</span>
                 <div class="filter-scale-range">
-                  <input type="number" class="scale-input" v-model="filterInstMin" placeholder="最小" @keyup.enter="applyMoreFilters" />
+                  <input type="number" class="scale-input" v-model="filterInstMin" placeholder="最小" />
                   <span class="scale-dash">—</span>
-                  <input type="number" class="scale-input" v-model="filterInstMax" placeholder="最大" @keyup.enter="applyMoreFilters" />
+                  <input type="number" class="scale-input" v-model="filterInstMax" placeholder="最大" />
                   <span class="scale-unit">%</span>
                 </div>
               </div>
@@ -345,7 +357,7 @@
             </div>
             <div class="more-modal-footer">
               <button class="btn-reset" @click="resetMoreFilters">重置</button>
-              <button class="btn-confirm" @click="applyMoreFilters">确认</button>
+              <button class="btn-confirm" @click="confirmMoreFilterDraft">完成</button>
             </div>
           </div>
         </template>
@@ -374,7 +386,7 @@
             </div>
             <div class="more-modal-footer">
               <button class="btn-reset" @click="resetWeights">恢复默认</button>
-              <button class="btn-confirm" :disabled="weightSum !== 100" @click="applyScoreIndicator">确认</button>
+              <button class="btn-confirm" :disabled="weightSum !== 100" @click="confirmScoreDraft">完成</button>
             </div>
           </div>
         </template>
@@ -1043,10 +1055,45 @@ const selectAllT0 = ref(false)
 const filterT0 = ref(['混合型'])
 const t1ByGroup = ref({ '混合型': ['混合型-偏股'] })
 const t1All = ref({})
-// 分类「待应用」标记（2026-12-05）：勾选分类只更新状态，点「应用筛选」才触发查询，
-// 避免连选多个分类时每点一次就查一次（慢）。其它筛选（搜索/更多筛选）仍即时生效。
+// 分类状态：2026-12-22 起四个筛选条件（搜索/基金分类/更多筛选/评分指标）平级，
+// 勾选只暂存，点顶部统一「确认筛选」才查询。categoryDirty 保留作内部标记，不再单独驱动按钮。
 const categoryDirty = ref(false)
-function applyCategoryFilter() { loadData(true) }
+const showCategoryFilter = ref(false)
+let categorySnapshot = null
+
+function openCategoryFilter() {
+  categorySnapshot = {
+    allT0: selectAllT0.value,
+    t0: [...filterT0.value],
+    t1ByGroup: JSON.parse(JSON.stringify(t1ByGroup.value)),
+    t1All: JSON.parse(JSON.stringify(t1All.value)),
+  }
+  showCategoryFilter.value = true
+}
+
+function cancelCategoryFilter() {
+  if (categorySnapshot) {
+    selectAllT0.value = !!categorySnapshot.allT0
+    filterT0.value = [...categorySnapshot.t0]
+    t1ByGroup.value = JSON.parse(JSON.stringify(categorySnapshot.t1ByGroup))
+    t1All.value = JSON.parse(JSON.stringify(categorySnapshot.t1All))
+  }
+  showCategoryFilter.value = false
+}
+
+function confirmCategoryDraft() {
+  // 只暂存改动、关闭弹窗；真正查询由顶部统一「确认筛选」触发
+  showCategoryFilter.value = false
+}
+
+function resetCategoryFilter() {
+  selectAllT0.value = false
+  filterT0.value = ['混合型']
+  t1ByGroup.value = { '混合型': ['混合型-偏股'] }
+  t1All.value = {}
+}
+
+const activeCategoryCount = computed(() => selectAllT0.value ? 0 : filterT0.value.length)
 
 // 从全选状态退出：展开为「所有一级 + 每组全部」，供后续单项取消操作使用
 function leaveSelectAll() {
@@ -1166,20 +1213,24 @@ function resetWeights() {
   weightItems.forEach(i => { i.value = DEFAULT_WEIGHTS[i.key] })
 }
 
-function applyCustomWeights() {
+// 评分指标弹窗：2026-12-22 起只暂存权重，确认/取消只做快照应用与回滚，
+// 真正查询由顶部统一「确认筛选」触发
+const weightsModified = computed(() => weightItems.some(i => Number(i.value) !== DEFAULT_WEIGHTS[i.key]))
+let scoreSnapshot = null
+
+function openScoreIndicator() {
+  scoreSnapshot = weightItems.map(i => i.value)
+  showScoreIndicator.value = true
+}
+
+function confirmScoreDraft() {
   if (weightSum.value !== 100) return
   showScoreIndicator.value = false
-  // Re-fetch with updated weights (custom weight scoring computed client-side)
-  loadData(true)
 }
 
-// 评分指标弹窗操作
 function cancelScoreIndicator() {
+  if (scoreSnapshot) weightItems.forEach((i, idx) => { i.value = scoreSnapshot[idx] })
   showScoreIndicator.value = false
-}
-
-function applyScoreIndicator() {
-  applyCustomWeights()
 }
 
 // 搜索/周期/分页/排序
@@ -1464,7 +1515,7 @@ function withTimeout(promise, ms) {
 }
 
 async function loadData(reset = true, _retryCount = 0) {
-  // 任何一次真实查询都意味着当前分类已生效（含搜索/更多筛选触发的查询），清掉待应用标记
+  // 任何一次真实查询都意味着当前暂存的筛选条件已生效，清掉分类待应用标记
   categoryDirty.value = false
   if (loading.value && _retryCount === 0) return
   loading.value = true
@@ -1623,7 +1674,7 @@ function toggleT0(val) {
     t1ByGroup.value = { ...t1ByGroup.value, [val]: [] }
     t1All.value = { ...t1All.value, [val]: true }
   }
-  clearMoreFilters()
+  // 2026-12-22：四个筛选条件平级独立，分类变更不再清空「更多筛选」
   categoryDirty.value = true
 }
 
@@ -1633,7 +1684,7 @@ function clearT0() {
   filterT0.value = []
   t1ByGroup.value = {}
   t1All.value = {}
-  clearMoreFilters()
+  // 2026-12-22：四个筛选条件平级独立，分类变更不再清空「更多筛选」
   categoryDirty.value = true
 }
 
@@ -1795,9 +1846,9 @@ function cancelMoreFilter() {
   showMoreFilter.value = false
 }
 
-function applyMoreFilters() {
+function confirmMoreFilterDraft() {
+  // 只暂存改动、关闭弹窗；真正查询由顶部统一「确认筛选」触发
   showMoreFilter.value = false
-  loadData(true)
 }
 
 function resetMoreFilters() {
@@ -1932,27 +1983,29 @@ function retColor(v) {
  *  不再做客户端排序——否则只会排已加载的前 100 条，无法反映全表排序结果。 */
 const sortedFunds = computed(() => funds.value)
 
-function doSearch() { loadData(true) }
-
 /**
- * 回车提交守卫：中文输入法选词时按的 Enter 也会冒泡成 keyup.enter，
- * 若直接搜索会在「选词确认」阶段连发多次全表查询（22k+ 行 × 30 列）把页面卡死。
- * 判定规则：event.isComposing 为 true（正在选词）→ 忽略；
- * 若输入框以 composition 结束（部分浏览器此时 isComposing 已是 false，
- * 但紧接着会有一次 keydown 的 Enter 229），用「刚结束输入法」的时间窗兜底拦截。
+ * 2026-12-22：搜索框回车不再直接搜索。
+ * 中文输入法选词的 Enter 会冒泡成 keyup.enter，历史上会连发多次全表查询（22k+ 行 × 30 列）；
+ * 现在搜索 / 基金分类 / 更多筛选 / 评分指标四个条件平级，统一由「确认筛选」触发查询。
  */
 let lastCompositionEnd = 0
-function onCompositionStart() { /* 组合态开始，onSearchEnter 靠 e.isComposing 拦截 */ }
+function onCompositionStart() { /* 组合态开始，保留输入法守卫 */ }
 function onCompositionEnd() { lastCompositionEnd = Date.now() }
 function onSearchEnter(e) {
   if (e && e.isComposing) return
-  // 选词确认后的 250ms 内不视为「用户想搜索」，避免误触发
+  // 选词确认后的 250ms 内不视为有效按键，避免误触
   if (Date.now() - lastCompositionEnd < 250) return
-  doSearch()
+  // 回车只吞掉表单默认提交，不发起任何查询
+  if (e && typeof e.preventDefault === 'function') e.preventDefault()
 }
 
-function clearSearch() {
+function clearSearchDraft() {
+  // 只清空输入，不查询；时机交给统一「确认筛选」
   searchText.value = ''
+}
+
+function confirmAllFilters() {
+  // 四个前置条件平级：所有条件选择完成后，统一在这里触发一次查询
   loadData(true)
 }
 
@@ -2088,6 +2141,31 @@ onUnmounted(() => {
   font-size: 14px; color: var(--text-secondary);
   border: 2px solid var(--text-secondary); cursor: pointer;
   flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
+}
+
+/* ===== 统一筛选栏（2026-12-22）：四个前置条件平级 + 一个确认按钮 ===== */
+.filter-control-bar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: var(--space-sm) var(--space-md); background: #ffffff;
+  border-bottom: 1px solid var(--border);
+}
+.filter-control-bar .search-box { flex: 1 1 220px; min-width: 180px; max-width: 420px; }
+.filter-control-bar .filter-action-btn { flex: 0 0 auto; }
+.confirm-filter-btn {
+  flex: 0 0 auto; margin-left: auto;
+  padding: 6px 18px; font-size: 14px; font-weight: 700; font-family: inherit;
+  color: #ffffff; background: #00703c; border: 2px solid #00703c;
+  cursor: pointer; white-space: nowrap;
+}
+.confirm-filter-btn:hover:not(:disabled) { background: #005a30; border-color: #005a30; }
+.confirm-filter-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+.filter-hint {
+  padding: 4px var(--space-md) 8px; background: #ffffff;
+  font-size: 12px; color: #505a5f; border-bottom: 1px solid var(--border);
+}
+.weight-dot {
+  display: inline-block; width: 8px; height: 8px; flex: 0 0 auto;
+  background: #1d70b8;
 }
 
 .search-box { flex: 1; position: relative; width: 100%; }
@@ -2658,6 +2736,8 @@ onUnmounted(() => {
   background: #1d70b8; color: #fff; font-size: 12px; font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
+/* 基金分类弹窗：与更多筛选同款，略宽以容纳二级分类多行 */
+.category-modal { max-width: 640px; }
 .filter-scale-presets { display: flex; flex-wrap: wrap; gap: 0; flex: 1; }
 
 .detail-panel {
