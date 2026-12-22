@@ -1997,32 +1997,49 @@ function onScaleInput() {
   scalePicks.value = []
 }
 
-const activeMoreFilterCount = computed(() => {
-  let n = 0
-  // 默认「主代码」不算用户主动筛选，避免「更多筛选」按钮默认就显示 1
-  if (filterSC.value.length && !(filterSC.value.length === 1 && filterSC.value[0] === 'MAIN')) n++
-  // 默认「无限制」不算主动筛选
-  if (filterHolding.value.length && !(filterHolding.value.length === 1 && filterHolding.value[0] === HOLDING_NO_LIMIT)) n++
-  if (filterETF.value) n++
-  if (filterLOF.value) n++
-  if (filterFOF.value) n++
-  if (filterZZ.value) n++
-  if (filterAnomaly.value) n++
-  if (filterCN.value) n++
-  // 默认「否」不算主动筛选
-  if (filterDK.value && filterDK.value !== DEFAULT_MORE_FILTERS.dk) n++
-  if (filterDailyLimit.value) n++
-  if (filterSG.value) n++
-  // 默认「大于2亿」不算主动筛选
-  if (scaleRanges.value.length && !(scaleCustom.value === false && scalePicks.value.length === 1 && scalePicks.value[0] === DEFAULT_MORE_FILTERS.scalePicks[0])) n++
-  if (filterStockMin.value !== '' || filterStockMax.value !== '') n++
-  if (filterBondMin.value !== '' || filterBondMax.value !== '') n++
-  if (filterCashMin.value !== '' || filterCashMax.value !== '') n++
-  if (filterInvestStyle.value.length) n++
-  if (filterConceptTags.value.length) n++
-  if (filterIndustryTags.value.length) n++
-  return n
+/** 更多筛选当前生效的全部条件（含默认生效项）：角标数字与摘要条数严格一致 */
+const moreFilterSummary = computed(() => {
+  const out = []
+  // 份额（默认「主代码」）
+  if (filterSC.value.length === 1 && filterSC.value[0] === 'MAIN') out.push('份额：主代码')
+  else if (filterSC.value.length) out.push('份额：' + filterSC.value.join('/'))
+  // 持有期（默认「无限制」）
+  if (filterHolding.value.length) out.push('持有期：' + filterHolding.value.join('/'))
+  const flagLabels = [
+    ['ETF', filterETF], ['LOF', filterLOF], ['FOF', filterFOF], ['指增', filterZZ],
+    ['定开', filterDK], ['异常', filterAnomaly], ['场内', filterCN], ['20%', filterDailyLimit],
+  ]
+  for (const [label, r] of flagLabels) {
+    const v = r.value
+    if (!v) continue
+    out.push(`${label}：${v === '1' ? '是' : '否'}`)
+  }
+  if (filterSG.value) out.push('申购：' + (filterSG.value === '1' ? '可申购' : '暂停申购'))
+  if (scaleCustom.value) {
+    if (filterScaleMin.value !== '' || filterScaleMax.value !== '') {
+      out.push(`规模：${filterScaleMin.value || '0'}~${filterScaleMax.value || '∞'}亿`)
+    }
+  } else if (scalePicks.value.length) {
+    out.push('规模：' + scalePicks.value.map(k => SCALE_PRESETS.find(p => p.key === k)?.label || k).join('/'))
+  }
+  for (const [label, mn, mx] of [
+    ['股票仓位', filterStockMin, filterStockMax],
+    ['债券仓位', filterBondMin, filterBondMax],
+    ['货币仓位', filterCashMin, filterCashMax],
+    ['机构比例', filterInstMin, filterInstMax],
+  ]) {
+    if (mn.value !== '' || mx.value !== '') out.push(`${label}：${mn.value || '0'}~${mx.value || '∞'}%`)
+  }
+  if (filterInvestStyle.value.length) out.push('投资风格：' + filterInvestStyle.value.join('/'))
+  if (filterConceptTags.value.length) out.push('概念：' + (filterConceptTags.value.length > 3 ? filterConceptTags.value.length + '个' : filterConceptTags.value.join('/')))
+  if (filterIndustryTags.value.length) out.push('行业：' + (filterIndustryTags.value.length > 3 ? filterIndustryTags.value.length + '个' : filterIndustryTags.value.join('/')))
+  const fs = [...filterFundStatus.value].sort().join('/')
+  out.push('状态：' + (fs || '未勾选'))
+  return out
 })
+
+// 与「基金分类」角标统一口径：统计当前生效条件数（含默认项），不再刻意隐藏默认条件
+const activeMoreFilterCount = computed(() => moreFilterSummary.value.length)
 
 /** 当前生效的全部筛选条件摘要：条件收进弹窗后，必须能一眼看清是哪个条件把结果筛空 */
 const activeFilterSummary = computed(() => {
@@ -2040,45 +2057,7 @@ const activeFilterSummary = computed(() => {
     })
     out.push('分类：' + parts.join('、'))
   }
-  // 更多筛选：只列非默认项，避免默认就满屏
-  if (filterSC.value.length && !(filterSC.value.length === 1 && filterSC.value[0] === 'MAIN')) {
-    out.push('份额：' + filterSC.value.join('/'))
-  }
-  if (filterHolding.value.length && !(filterHolding.value.length === 1 && filterHolding.value[0] === HOLDING_NO_LIMIT)) {
-    out.push('持有期：' + filterHolding.value.join('/'))
-  }
-  const flagLabels = [
-    ['ETF', filterETF], ['LOF', filterLOF], ['FOF', filterFOF], ['指增', filterZZ],
-    ['定开', filterDK], ['异常', filterAnomaly], ['场内', filterCN], ['20%', filterDailyLimit],
-  ]
-  for (const [label, r] of flagLabels) {
-    const v = r.value
-    if (!v || (label === '定开' && v === DEFAULT_MORE_FILTERS.dk)) continue
-    out.push(`${label}：${v === '1' ? '是' : '否'}`)
-  }
-  if (filterSG.value) out.push('申购：' + (filterSG.value === '1' ? '可申购' : '暂停申购'))
-  if (scaleCustom.value) {
-    if (filterScaleMin.value !== '' || filterScaleMax.value !== '') {
-      out.push(`规模：${filterScaleMin.value || '0'}~${filterScaleMax.value || '∞'}亿`)
-    }
-  } else if (scalePicks.value.length !== 1 || scalePicks.value[0] !== DEFAULT_MORE_FILTERS.scalePicks[0]) {
-    out.push('规模：' + (scalePicks.value.length
-      ? scalePicks.value.map(k => SCALE_PRESETS.find(p => p.key === k)?.label || k).join('/')
-      : '不限'))
-  }
-  for (const [label, mn, mx] of [
-    ['股票仓位', filterStockMin, filterStockMax],
-    ['债券仓位', filterBondMin, filterBondMax],
-    ['货币仓位', filterCashMin, filterCashMax],
-    ['机构比例', filterInstMin, filterInstMax],
-  ]) {
-    if (mn.value !== '' || mx.value !== '') out.push(`${label}：${mn.value || '0'}~${mx.value || '∞'}%`)
-  }
-  if (filterInvestStyle.value.length) out.push('投资风格：' + filterInvestStyle.value.join('/'))
-  if (filterConceptTags.value.length) out.push('概念：' + (filterConceptTags.value.length > 3 ? filterConceptTags.value.length + '个' : filterConceptTags.value.join('/')))
-  if (filterIndustryTags.value.length) out.push('行业：' + (filterIndustryTags.value.length > 3 ? filterIndustryTags.value.length + '个' : filterIndustryTags.value.join('/')))
-  const fs = [...filterFundStatus.value].sort().join('/')
-  if (fs !== '正常') out.push('状态：' + (fs || '未勾选'))
+  out.push(...moreFilterSummary.value)
   if (weightsModified.value) out.push('评分指标：自定义权重')
   return out
 })

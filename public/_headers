@@ -1,6 +1,10 @@
 # EdgeOne Pages 缓存策略（Netlify 兼容格式）
 # HTML 入口：不缓存，每次回源验证；防止旧 HTML 引用已被覆盖的旧 hash 资源导致 404
+# 除 "/" 外还必须覆盖 SPA 子路径（/tools/fund 等），否则子路径命中默认缓存后
+# 旧 HTML 引用的旧 hash chunk 已被新部署覆盖 → 整页白屏（2026-12-22 实测）
 /
+  Cache-Control: public, max-age=0, must-revalidate
+/*
   Cache-Control: public, max-age=0, must-revalidate
 
 # 带 hash 的静态资源（vite 构建产物文件名自带 hash）：永久缓存
