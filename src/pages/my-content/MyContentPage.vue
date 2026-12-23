@@ -29,7 +29,7 @@
       <GamesPanel />
     </div>
 
-    <!-- 奥数二级 Tab：高斯 / 初联 / 蘑菇 / 学而思MC-club / 乐读集训队 / 奥精 / 质数 / 乘法口诀 / 平方数表 / 进位制 -->
+    <!-- 奥数二级 Tab：高斯 / 初联 / 蘑菇 / 学而思MC-club / 乐读集训队 / 奥精 / 质数 / 乘法口诀 / 平方数表 / 进位制 / π计算 -->
     <div v-else-if="category === 'math'">
       <div class="cp-subtabs">
         <div
@@ -67,6 +67,8 @@
       <PrimePanel v-else-if="mathTab === 'prime'" />
       <MultiplicationPanel v-else-if="mathTab === 'mul'" />
       <SquareTable v-else-if="mathTab === 'square'" />
+      <!-- π计算：1–100 × π 速查表 -->
+      <PiTable v-else-if="mathTab === 'pi'" />
       <!-- 初联：初中联赛方法论体系 -->
       <JuniorPanel v-else />
     </div>
@@ -267,6 +269,7 @@ import YuwenGushiwenPanel from '../../components/math/YuwenGushiwenPanel.vue'
 import PrimePanel from '../../components/math/PrimePanel.vue'
 import MultiplicationPanel from '../../components/math/MultiplicationPanel.vue'
 import SquareTable from '../../components/math/SquareTable.vue'
+import PiTable from '../../components/math/PiTable.vue'
 import MediaTools from '../../components/MediaTools.vue'
 import LlmChatTool from '../../components/tools/LlmChatTool.vue'
 import BaseConverterTool from '../../components/tools/BaseConverterTool.vue'
@@ -362,6 +365,7 @@ const mathTabs = [
   { key: 'mul', label: '乘法口诀', feature: 'math-mul' },
   { key: 'square', label: '平方数表', feature: 'math-square' },
   { key: 'base', label: '进位制', feature: 'math-base' },
+  { key: 'pi', label: 'π计算', feature: 'math-pi' },
 ]
 // 按功能开关（含父级 content-math / content）过滤可见的奥数机构 tab；管理员始终可见
 const visibleMathTabs = computed(() => (isAdminEmail.value || isOwner.value) ? mathTabs : mathTabs.filter(t => featureEnabled(t.feature)))
@@ -444,6 +448,7 @@ const instMeta = {
   mul: '乘法口诀表：先列 8 条常用乘法巧算技巧（乘 11、尾 5 平方、头同尾合十、尾同头合十、接近整十整百、十几乘十几、乘 5/25/125、平方差），再给出 1×1 到 99×99 的完整乘法表，支持按被乘数定位行、查任意乘积并高亮所在格。',
   square: '平方数速查表：列出 1 到 100 每个整数的平方（按 25 个一组分成四段），支持由数查平方与由平方反查原数、命中高亮定位；另附 100 以内的完全平方数清单和末位为 5、相邻递推、接近整百、平方差四条速算方法。',
   base: '进位制：任意进制（2/8/10/16 等）之间的数值转换工具，并支持多进制混合算式求值的进位制计算器（如 0x1A + 0b101）。',
+  pi: 'π计算：1 到 100 每个整数乘以 π 的积速查表，支持 2 / 4 / 6 位小数切换、输入整数定位高亮，另附常用倍数与速算方法。',
 }
 const instDesc = computed(() => instMeta[mathTab.value] || '')
 

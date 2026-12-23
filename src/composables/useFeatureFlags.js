@@ -70,6 +70,7 @@ const DEFAULT_FLAGS = {
   'math-mul': true,
   'math-square': true,
   'math-base': true,
+  'math-pi': true,
   // 娱乐 · 英文 · 三级
   'eng-unlock': true,
   'eng-re': true,
@@ -134,6 +135,7 @@ export const SUB_FEATURE_PARENTS = {
   'math-mul': 'content-math',
   'math-square': 'content-math',
   'math-base': 'content-math',
+  'math-pi': 'content-math',
   // 娱乐 · 英文 · 三级
   'eng-unlock': 'content-eng',
   'eng-re': 'content-eng',
@@ -225,6 +227,7 @@ export const FEATURE_GROUPS = [
       { key: 'math-mul', label: '乘法口诀', desc: '奥数下的乘法口诀' },
       { key: 'math-square', label: '平方数表', desc: '奥数下的 1–100 平方数速查表（含反查与速算方法）' },
       { key: 'math-base', label: '进位制', desc: '奥数下的进位制转换与进位制计算器' },
+      { key: 'math-pi', label: 'π计算', desc: '奥数下的 1–100 × π 速查表（含精度切换与速算方法）' },
     ],
   },
   {
