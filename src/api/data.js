@@ -36,9 +36,10 @@ const FUND_SCORES_COLS = 'c,n,t0,t1,t1_tt,company,fund_manager,fund_scale,fund_s
 function categoryOrExpr(field, values) {
   return values.map(v => `${field}.eq."${v}"`).join(',')
 }
-export function fetchFundScores(params = {}) {
+export function fetchFundScores(params = {}, opts = {}) {
   const key = 'fundScores:' + JSON.stringify(params)
-  return withCache(key, 60000, () => fetchFundScoresImpl(params))
+  // opts.signal 不参与缓存键：用户重新筛选时用于取消旧请求，避免旧查询继续占免费实例连接池
+  return withCache(key, 60000, () => fetchFundScoresImpl(params, opts.signal || null))
 }
 
 // ========== 投资风格 / 概念·行业标签 ==========
@@ -381,7 +382,7 @@ function tagGroupExpr(selected, flagCol) {
   return parts.length ? parts.join(',') : null
 }
 
-async function fetchFundScoresImpl(params = {}) {
+async function fetchFundScoresImpl(params = {}, externalSignal = null) {
   const { t0, t1, categoryGroups, search, kKey = 'k1', page = 1, pageSize = 100, sortAsc, etf, lof, dk, sg, zz, dailyLimit, retAnomaly, scaleMin, scaleMax, stockMin, stockMax, bondMin, bondMax, cashMin, cashMax, instMin, instMax, sortField, sortDir, mainCode, holding, shareClasses, holdingPeriods, scaleRanges, investStyles, tagFilters, conceptTagFilters, industryTagFilters, allConceptTags, allIndustryTags, fundStatus, countOnly = false } = params
   if (supabase) {
     // 列表请求不带 count（22000+ 行 × 30 列曾触发 57014）。精确总数改由
@@ -592,6 +593,10 @@ async function fetchFundScoresImpl(params = {}) {
       // 2026-12-14：计数请求曾在库卡死时挂住整个筛选流程；这里加 15s 硬超时，
       // 超时即返回 null（页面回退显示「已加载条数」），绝不让请求无限堆积。
       const ctrl = new AbortController()
+      if (externalSignal) {
+        if (externalSignal.aborted) ctrl.abort()
+        else externalSignal.addEventListener('abort', () => ctrl.abort(), { once: true })
+      }
       const timer = setTimeout(() => ctrl.abort(), 15000)
       try {
         let res = await fetch(countUrl, { headers: hdrs, signal: ctrl.signal })
@@ -620,6 +625,7 @@ async function fetchFundScoresImpl(params = {}) {
     const orderField = sortField || kKey
     const orderAsc = sortField ? (sortDir === 'asc') : !!sortAsc
     const from = (page - 1) * pageSize
+    if (externalSignal) query = query.abortSignal(externalSignal)
     const { data, error } = await query
       .order(orderField, { ascending: orderAsc, nullsFirst: false })
       .range(from, from + pageSize - 1)
@@ -645,13 +651,13 @@ async function fetchFundScoresImpl(params = {}) {
  *
  * 失败返回 null（页面回退显示「已加载条数」）。
  */
-export async function fetchFundScoresCount(params = {}) {
+export async function fetchFundScoresCount(params = {}, opts = {}) {
   if (!supabase) return null
   // 2026-12-14：取消原来的 3 次重试。每次 /api/fs-count 内部最多发 30+ 次上游探针，
   // 3 次重试就是 90+ 次 REST 调用；库已卡死时重试只会把连接池压得更死。
   // 计数拿不到时页面回退显示「已加载条数」即可，不值得用重试去换。
   try {
-    const r = await fetchFundScoresImpl({ ...params, countOnly: true })
+    const r = await fetchFundScoresImpl({ ...params, countOnly: true }, opts.signal || null)
     return typeof r.count === 'number' ? r.count : null
   } catch (e) {
     console.warn('[fetchFundScoresCount] 计数失败，回退已加载条数：', e)

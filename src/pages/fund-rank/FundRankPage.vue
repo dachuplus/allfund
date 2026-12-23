@@ -58,8 +58,9 @@
         <span class="weight-dot" v-if="weightsModified" title="已自定义权重"></span>
         <span class="toggle-arrow">▾</span>
       </div>
-      <button class="confirm-filter-btn" type="button" :disabled="loading" @click="confirmAllFilters">
-        {{ loading ? '筛选中…' : '确认筛选' }}
+      <button class="confirm-filter-btn" type="button" :title="loading ? '筛选中可再次点击：取消当前查询并重新筛选' : '按当前条件筛选'"
+        @click="confirmAllFilters">
+        {{ loading ? '重新筛选' : '确认筛选' }}
       </button>
     </div>
     <div class="filter-hint">修改以上任一条件后，点击「确认筛选」生效（周期/列排序、刷新按钮保持即时生效）</div>
@@ -404,7 +405,7 @@
       <!-- 筛选结果数量 -->
       <div class="filter-result-row" v-if="dataLoaded">
         <span class="filter-result-count">
-          筛选结果：<strong>{{ totalCount != null ? totalCount : funds.length }}</strong> 只，已加载 <strong>{{ funds.length }}</strong> 只
+          筛选结果：<strong>{{ totalCount != null ? totalCount : funds.length }}</strong> 只，已加载 <strong>{{ funds.length }}</strong> 只<span v-if="loading" class="filter-loading-tag"> · 筛选中…</span>
         </span>
         <span class="result-actions">
           <span class="data-refresh" :class="{ refreshing }" @click="refreshData">
@@ -1270,6 +1271,10 @@ const MAX_AUTO_PAGES = 40   // 40000 条 > 全库 32580 只，任何筛选都能
 const backfill = ref(null)  // { loaded, total, error }
 let loadSeq = 0
 let backfillParams = null
+// 在途请求的 AbortController：重新筛选 / 停止补齐时真正取消旧 HTTP 请求，
+// 防止旧慢查询继续占着免费 Supabase 连接池，让下一次筛选超时 500。
+let activeAbort = null
+let activeBackfillAbort = null
 const loading = ref(false)
 const dataLoaded = ref(false)
 const loadError = ref(false)
@@ -1531,7 +1536,9 @@ async function loadTagMeta() {
 }
 
 // ========== 数据加载 ==========
-const LOAD_TIMEOUT_MS = 60000 // 60 秒超时（Supabase 免费档偶尔响应偏慢，给足时间避免误报 0 只）
+// 与 supabase.js 的 REST_TIMEOUT_MS=18s 对齐：18s 底层已 abort，22s 只留少量缓冲，
+// 不再让按钮挂 60s×2；免费实例 500 时用户可随时点「重新筛选」取消并立即重发。
+const LOAD_TIMEOUT_MS = 22000
 const MAX_RETRIES = 1           // 失败后自动重试 1 次
 
 function withTimeout(promise, ms) {
@@ -1544,15 +1551,20 @@ function withTimeout(promise, ms) {
 async function loadData(reset = true, _retryCount = 0) {
   // 任何一次真实查询都意味着当前暂存的筛选条件已生效，清掉分类待应用标记
   categoryDirty.value = false
-  if (loading.value && _retryCount === 0) return
-  // 代次令牌：每次新查询递增，旧查询/后台补齐循环检测到代次变化立即退出，不再打库
-  // 必须放在 loading 守卫之后，否则连点确认会白白递增并让当前查询的 finally 无法清 loading
+  // 用户再次点击「确认筛选 / 重新筛选」时：取消上一条在途请求并递增代次，
+  // 立即发起新查询，绝不因为 loading=true 把第二次筛选锁死。
+  if (_retryCount === 0) {
+    if (activeAbort) { activeAbort.abort(); activeAbort = null }
+    if (activeBackfillAbort) { activeBackfillAbort.abort(); activeBackfillAbort = null }
+  }
   const seq = ++loadSeq
   backfill.value = null
   loading.value = true
   loadError.value = false
-  // 切换筛选条件时先清空旧总数，加载期间回退到已加载条数，避免残留上一筛选的真实总数
-  if (reset) totalCount.value = null
+  // 切换筛选条件时清空上一轮旧总数与旧表格：避免「筛选结果 77 只、已加载 250 只」的错乱显示
+  if (reset) { totalCount.value = null; funds.value = [] }
+  const controller = new AbortController()
+  activeAbort = controller
 
   try {
     // 分类多选（2026-11-25 重写）：按一级分组，每组 = 该一级 AND 其名下勾选的二级；
@@ -1620,49 +1632,53 @@ async function loadData(reset = true, _retryCount = 0) {
       industryTagFilters: filterIndustryTags.value.length ? [...filterIndustryTags.value] : undefined,
     }
 
-    // 并行拉取「真实总数」：复用与列表完全相同的过滤链做服务端 count=exact，
-    // 不受 pageSize 限制。默认「主代码」查 fund_scores_main 视图时口径同样一致，
-    // 因此不再跳过（2026-11-09 修复「筛选结果只显示已加载 1000 只」）。
-    // 不阻塞列表加载；结果回来后响应式更新 totalCount（失败则保持 null，回退 funds.length）。
-    fetchFundScoresCount(queryParams)
-      .then(cnt => {
-        if (cnt != null && seq === loadSeq) {
-          totalCount.value = cnt
-          if (backfill.value) backfill.value.total = cnt
-        }
-      })
-      .catch(() => {})
-
     // 首屏只等第 1 批（1000 条）秒开；剩余批次交给 runBackfill 在后台串行补齐。
     // 每批 1000 条对齐 PostgREST 单次 range 上限，串行追加不打并发，保护免费实例。
     const first = await withTimeout(
-      fetchFundScores({ ...queryParams, page: 1, pageSize: PAGE_SIZE }),
+      fetchFundScores({ ...queryParams, page: 1, pageSize: PAGE_SIZE }, { signal: controller.signal }),
       LOAD_TIMEOUT_MS
     )
     if (seq !== loadSeq) return
     if (first.data) {
-      if (first.count != null) totalCount.value = first.count
       funds.value = applyClientFilters(first.data)
-      const total = totalCount.value
-      const maxPages = total ? Math.min(MAX_AUTO_PAGES, Math.ceil(total / PAGE_SIZE)) : MAX_AUTO_PAGES
-      if (maxPages > 1 && first.data.length >= PAGE_SIZE) {
-        // 不 await：首屏立即渲染，后台继续拉第 2..N 批
+      const needBackfill = first.data.length >= PAGE_SIZE
+      // 计数放在首屏列表之后串行发出（不再与列表并发抢免费实例连接池）。
+      // 首批不足一页且没有场内前端过滤时，funds.length 就是真实总数，连计数都省掉。
+      let countPromise = null
+      if (needBackfill || filterCN.value !== '') {
+        countPromise = fetchFundScoresCount(queryParams, { signal: controller.signal })
+          .then(cnt => {
+            if (cnt != null && seq === loadSeq) {
+              totalCount.value = cnt
+              if (backfill.value) backfill.value.total = cnt
+            }
+            return cnt
+          })
+          .catch(() => null)
+      } else {
+        totalCount.value = first.count != null ? first.count : funds.value.length
+      }
+      if (needBackfill) {
+        // 不 await：首屏立即渲染；等计数结束再启动补齐，保证同一时刻只有一条打库请求
         backfillParams = queryParams
-        backfill.value = { loaded: first.data.length, total, error: false }
-        runBackfill(seq, queryParams, 2, total)
+        backfill.value = { loaded: first.data.length, total: totalCount.value, error: false }
+        countPromise.then(cnt => {
+          if (seq === loadSeq) runBackfill(seq, queryParams, 2, cnt)
+        })
       }
     }
   } catch (e) {
-    if (seq !== loadSeq) return
+    if (seq !== loadSeq || controller.signal.aborted) return
     console.error('[fund-rank] load error', e)
     if (_retryCount < MAX_RETRIES) {
-      // 自动重试一次（网络抖动 / DNS / 限流等瞬时问题）
+      // 自动重试一次（网络抖动 / DNS / 限流等瞬时问题），先 abort 旧请求释放连接
       console.warn('[fund-rank] retrying...', _retryCount + 1, '/', MAX_RETRIES)
+      controller.abort()
       return loadData(reset, _retryCount + 1)
     }
     loadError.value = true
   } finally {
-    if (seq === loadSeq) loading.value = false
+    if (seq === loadSeq) { loading.value = false; activeAbort = null }
     dataLoaded.value = true
   }
 }
@@ -1678,12 +1694,15 @@ function applyClientFilters(rows) {
 async function runBackfill(seq, queryParams, startPage, total) {
   const maxPages = total ? Math.min(MAX_AUTO_PAGES, Math.ceil(total / PAGE_SIZE)) : MAX_AUTO_PAGES
   let loaded = backfill.value ? backfill.value.loaded : (startPage - 1) * PAGE_SIZE
+  if (activeBackfillAbort) activeBackfillAbort.abort()
+  const controller = new AbortController()
+  activeBackfillAbort = controller
   for (let p = startPage; p <= maxPages; p++) {
-    // 用户改了筛选条件或点了「停止补齐」：立即退出，不再继续打库
+    // 用户改了筛选条件或点了「停止补齐」：立即退出，并取消在途请求
     if (seq !== loadSeq) return
     try {
       const batch = await withTimeout(
-        fetchFundScores({ ...queryParams, page: p, pageSize: PAGE_SIZE }),
+        fetchFundScores({ ...queryParams, page: p, pageSize: PAGE_SIZE }, { signal: controller.signal }),
         LOAD_TIMEOUT_MS
       )
       if (seq !== loadSeq) return
@@ -1693,17 +1712,22 @@ async function runBackfill(seq, queryParams, startPage, total) {
       backfill.value = { loaded, total, error: false }
       if (batch.data.length < PAGE_SIZE) break
     } catch (e) {
+      if (controller.signal.aborted || seq !== loadSeq) return
       console.error('[fund-rank] backfill error', e)
       if (seq === loadSeq) backfill.value = { loaded, total, error: true }
       return
     }
   }
-  if (seq === loadSeq && backfill.value && !backfill.value.error) backfill.value = null
+  if (seq === loadSeq) {
+    if (activeBackfillAbort === controller) activeBackfillAbort = null
+    if (backfill.value && !backfill.value.error) backfill.value = null
+  }
 }
 
 /** 补齐中断后从断点继续 */
 function continueBackfill() {
   if (!backfillParams || !backfill.value || !backfill.value.error) return
+  if (activeAbort) { activeAbort.abort(); activeAbort = null }
   const seq = ++loadSeq
   const startPage = Math.floor(backfill.value.loaded / PAGE_SIZE) + 1
   const total = backfill.value.total
@@ -1711,9 +1735,10 @@ function continueBackfill() {
   runBackfill(seq, backfillParams, startPage, total)
 }
 
-/** 停止补齐：代次递增，后台循环下一批前退出，已加载数据保留在表格里 */
+/** 停止补齐：代次递增并取消在途批次，已加载数据保留在表格里 */
 function stopBackfill() {
   loadSeq++
+  if (activeBackfillAbort) { activeBackfillAbort.abort(); activeBackfillAbort = null }
   backfill.value = null
 }
 
@@ -2503,6 +2528,7 @@ onUnmounted(() => {
 .filter-result-left { display: flex; align-items: center; gap: var(--space-md); flex-wrap: wrap; }
 .filter-result-count { font-size: 16px; color: var(--text-secondary); }
 .filter-result-count strong { color: #0b0c0c; font-weight: 700; }
+.filter-loading-tag { font-size: 13px; color: #0a7d43; margin-left: 6px; }
 .filter-update-time { font-size: 13px; color: var(--text-secondary); }
 .filter-update-time::before { content: '·'; margin-right: 6px; }
 
