@@ -61,27 +61,27 @@
         <div class="ed-field">
           <span class="ed-label">正文（Markdown）*</span>
           <div class="ed-toolbar">
-            <div class="ed-tool-group">
-              <button class="ed-tool" type="button" title="粗体" @click="applyWrap('**','**','粗体文字')"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h8a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z"/><path d="M6 12h9a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z"/></svg></button>
-              <button class="ed-tool" type="button" title="斜体" @click="applyWrap('*','*','斜体文字')"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="4" x2="10" y2="4"/><line x1="14" y1="20" x2="5" y2="20"/><line x1="15" y1="4" x2="9" y2="20"/></svg></button>
+            <div class="ed-tool-group" @mousedown.prevent>
+              <button class="ed-tool" type="button" title="粗体" :class="{ active: activeFormats.bold }" @click="applyWrap('**','**','粗体文字')"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h8a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z"/><path d="M6 12h9a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z"/></svg></button>
+              <button class="ed-tool" type="button" title="斜体" :class="{ active: activeFormats.italic }" @click="applyWrap('*','*','斜体文字')"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="4" x2="10" y2="4"/><line x1="14" y1="20" x2="5" y2="20"/><line x1="15" y1="4" x2="9" y2="20"/></svg></button>
               <button class="ed-tool" type="button" title="链接" @click="applyWrap('[', '](https://)', '链接文字')"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></button>
               <button class="ed-tool" type="button" title="图片" @click="insertImage"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></button>
             </div>
-            <div class="ed-tool-group">
-              <button class="ed-tool" type="button" title="标题" @click="applyLinePrefix('## ')"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h8"/><path d="M4 18V6"/><path d="M12 18V6"/><path d="M17 12a3 3 0 1 0 0-6v6z"/></svg></button>
-              <button class="ed-tool" type="button" title="子标题" @click="applyLinePrefix('### ')"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h8"/><path d="M4 18V6"/><path d="M12 18V6"/><path d="M17 13a2 2 0 1 0 0-4v4z"/></svg></button>
-              <button class="ed-tool" type="button" title="引用" @click="applyLinePrefix('> ')"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21c3 0 7-1 7-8V5c0-1.25-.756-2.017-2-2H4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V21z"/><path d="M15 21c3 0 7-1 7-8V5c0-1.25-.757-2.017-2-2h-4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2h.75c0 2.25.25 4-.75 4v3z"/></svg></button>
-              <button class="ed-tool" type="button" title="无序列表" @click="applyLinePrefix('- ')"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1.5" fill="currentColor" stroke="none"/><circle cx="4" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="4" cy="18" r="1.5" fill="currentColor" stroke="none"/></svg></button>
-              <button class="ed-tool" type="button" title="有序列表" @click="applyLinePrefix('1. ')"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/><text x="3" y="7.5" font-size="8" fill="currentColor" stroke="none">1</text><text x="3" y="13.5" font-size="8" fill="currentColor" stroke="none">2</text><text x="3" y="19.5" font-size="8" fill="currentColor" stroke="none">3</text></svg></button>
+            <div class="ed-tool-group" @mousedown.prevent>
+              <button class="ed-tool" type="button" title="标题" :class="{ active: activeFormats.h2 }" @click="applyLinePrefix('## ')"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h8"/><path d="M4 18V6"/><path d="M12 18V6"/><path d="M17 12a3 3 0 1 0 0-6v6z"/></svg></button>
+              <button class="ed-tool" type="button" title="子标题" :class="{ active: activeFormats.h3 }" @click="applyLinePrefix('### ')"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h8"/><path d="M4 18V6"/><path d="M12 18V6"/><path d="M17 13a2 2 0 1 0 0-4v4z"/></svg></button>
+              <button class="ed-tool" type="button" title="引用" :class="{ active: activeFormats.quote }" @click="applyLinePrefix('> ')"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21c3 0 7-1 7-8V5c0-1.25-.756-2.017-2-2H4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V21z"/><path d="M15 21c3 0 7-1 7-8V5c0-1.25-.757-2.017-2-2h-4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2h.75c0 2.25.25 4-.75 4v3z"/></svg></button>
+              <button class="ed-tool" type="button" title="无序列表" :class="{ active: activeFormats.ul }" @click="applyLinePrefix('- ')"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1.5" fill="currentColor" stroke="none"/><circle cx="4" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="4" cy="18" r="1.5" fill="currentColor" stroke="none"/></svg></button>
+              <button class="ed-tool" type="button" title="有序列表" :class="{ active: activeFormats.ol }" @click="applyLinePrefix('1. ')"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/><text x="3" y="7.5" font-size="8" fill="currentColor" stroke="none">1</text><text x="3" y="13.5" font-size="8" fill="currentColor" stroke="none">2</text><text x="3" y="19.5" font-size="8" fill="currentColor" stroke="none">3</text></svg></button>
               <button class="ed-tool" type="button" title="分割线" @click="applyBlock('---')"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="3" y1="12" x2="21" y2="12"/></svg></button>
               <button class="ed-tool" type="button" title="代码块" @click="applyCodeBlock"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg></button>
             </div>
-            <div class="ed-tool-group">
+            <div class="ed-tool-group" @mousedown.prevent>
               <span class="ed-tool-label">对齐</span>
-              <button class="ed-tool" type="button" title="左对齐" @click="applyAlign('left')"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="15" y2="12"/><line x1="3" y1="18" x2="18" y2="18"/></svg></button>
-              <button class="ed-tool" type="button" title="居中" @click="applyAlign('center')"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="6" y1="12" x2="18" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg></button>
-              <button class="ed-tool" type="button" title="右对齐" @click="applyAlign('right')"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="9" y1="12" x2="21" y2="12"/><line x1="6" y1="18" x2="21" y2="18"/></svg></button>
-              <button class="ed-tool" type="button" title="两端对齐" @click="applyAlign('justify')"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
+              <button class="ed-tool" type="button" title="左对齐" :class="{ active: activeFormats.justifyLeft }" @click="applyAlign('left')"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="15" y2="12"/><line x1="3" y1="18" x2="18" y2="18"/></svg></button>
+              <button class="ed-tool" type="button" title="居中" :class="{ active: activeFormats.justifyCenter }" @click="applyAlign('center')"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="6" y1="12" x2="18" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg></button>
+              <button class="ed-tool" type="button" title="右对齐" :class="{ active: activeFormats.justifyRight }" @click="applyAlign('right')"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="9" y1="12" x2="21" y2="12"/><line x1="6" y1="18" x2="21" y2="18"/></svg></button>
+              <button class="ed-tool" type="button" title="两端对齐" :class="{ active: activeFormats.justifyFull }" @click="applyAlign('justify')"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
             </div>
             <div class="ed-tool-group">
               <span class="ed-tool-label">字号</span>
@@ -135,12 +135,14 @@
           <div class="ed-editor-wrap">
             <div v-show="editMode==='wysiwyg'" ref="wysiwyg" class="ed-wysiwyg" contenteditable="true" spellcheck="false"
               data-placeholder="在这里直接写文章。粘贴表格会显示成真正的表格，可直接改单元格；点「源码」可查看 Markdown。"
-              @input="onWysiwygInput" @paste="onWysiwygPaste"></div>
+              @input="onWysiwygInput" @paste="onWysiwygPaste"
+              @keyup="syncActiveFormats" @mouseup="syncActiveFormats" @focus="syncActiveFormats"></div>
             <textarea v-show="editMode==='source'" ref="textarea" v-model="form.content" class="ed-textarea"
               placeholder="Markdown 源码：# 标题、**粗体**、*斜体*、`代码`、``` 代码块、> 引用、- 列表、[链接](url)、![图片](url)。"
               @mousedown="onTextareaMouseDown"
               @mouseup="onTextareaResizeEnd"
               @touchend="onTextareaResizeEnd"
+              @keyup="syncActiveFormats" @click="syncActiveFormats"
               @paste="onPaste"></textarea>
           </div>
           <div class="ed-word-count ed-word-count--bottom">正文：<strong>{{ contentWordCount }}</strong> 字</div>
@@ -228,7 +230,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, nextTick, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuth } from '../../composables/useAuth'
 import {
@@ -250,7 +252,14 @@ const fileInput = ref(null)
 const textarea = ref(null)
 const wysiwyg = ref(null)
 const editMode = ref('wysiwyg') // 'wysiwyg' | 'source'
+// 工具栏当前选区格式状态（粗体/斜体/块级/对齐），用于按钮高亮
+const activeFormats = ref({
+  bold: false, italic: false, h2: false, h3: false, quote: false,
+  ul: false, ol: false,
+  justifyLeft: false, justifyCenter: false, justifyRight: false, justifyFull: false,
+})
 let syncingWysiwyg = false
+let formatSyncRaf = 0
 const lastUploadedUrl = ref('')
 const complianceHits = ref([])
 const errorMsg = ref('')
@@ -341,11 +350,51 @@ function syncWysiwygFromMarkdown() {
   syncingWysiwyg = true
   el.innerHTML = renderMarkdown(form.value.content || '') || ''
   syncingWysiwyg = false
+  syncActiveFormats()
+}
+
+/** 根据当前光标/选区同步工具栏按钮高亮（粗体、斜体、块级、对齐） */
+function syncActiveFormats() {
+  const f = activeFormats.value
+  for (const k in f) f[k] = false
+  if (editMode.value !== 'wysiwyg' || !wysiwyg.value) return
+  const sel = typeof window.getSelection === 'function' ? window.getSelection() : null
+  if (!sel || !sel.rangeCount || !sel.anchorNode || !wysiwyg.value.contains(sel.anchorNode)) return
+  const state = (cmd) => {
+    try { return document.queryCommandState(cmd) } catch (_) { return false }
+  }
+  f.bold = state('bold')
+  f.italic = state('italic')
+  f.ul = state('insertUnorderedList')
+  f.ol = state('insertOrderedList')
+  f.justifyLeft = state('justifyLeft')
+  f.justifyCenter = state('justifyCenter')
+  f.justifyRight = state('justifyRight')
+  f.justifyFull = state('justifyFull')
+  let node = sel.anchorNode
+  while (node && node !== wysiwyg.value) {
+    if (node.nodeType === 1) {
+      const tag = (node.nodeName || '').toUpperCase()
+      if (tag === 'H2') { f.h2 = true; break }
+      if (tag === 'H3') { f.h3 = true; break }
+      if (tag === 'BLOCKQUOTE') { f.quote = true; break }
+    }
+    node = node.parentNode
+  }
+}
+
+function onDocumentSelectionChange() {
+  if (formatSyncRaf) return
+  formatSyncRaf = requestAnimationFrame(() => {
+    formatSyncRaf = 0
+    syncActiveFormats()
+  })
 }
 
 function onWysiwygInput() {
   if (syncingWysiwyg || !wysiwyg.value) return
   form.value.content = htmlToMarkdown(wysiwyg.value.innerHTML)
+  syncActiveFormats()
 }
 
 function switchMode(next) {
@@ -353,6 +402,7 @@ function switchMode(next) {
   if (next === 'source') {
     onWysiwygInput()
     editMode.value = next
+    syncActiveFormats()
     nextTick(resizeTextarea)
   } else {
     editMode.value = next
@@ -1293,6 +1343,7 @@ async function pushToWechat() {
 }
 
 onMounted(async () => {
+  document.addEventListener('selectionchange', onDocumentSelectionChange)
   await load()
   checkLocalDraft()   // 回填完成后再检测本地草稿，避免回填内容触发的自动保存覆盖草稿
   initializing = false
@@ -1300,6 +1351,11 @@ onMounted(async () => {
     syncWysiwygFromMarkdown()
     resizeTextarea()
   })
+})
+
+onUnmounted(() => {
+  document.removeEventListener('selectionchange', onDocumentSelectionChange)
+  if (formatSyncRaf) cancelAnimationFrame(formatSyncRaf)
 })
 </script>
 
@@ -1443,7 +1499,7 @@ onMounted(async () => {
   height: 32px;
 }
 .ed-tool:hover { background: #e8e8e8; }
-.ed-tool--mode.active { background: #1d70b8; color: #fff; border-color: #1d70b8; }
+.ed-tool.active { background: #1d70b8; color: #fff; border-color: #1d70b8; }
 .ed-editor-wrap { position: relative; }
 .ed-textarea {
   border: 2px solid #b1b4b6;
