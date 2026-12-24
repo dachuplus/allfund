@@ -198,7 +198,7 @@ export async function listArticles({ status = 'published', authorEmail = null, l
   const mustFresh = forceFresh || shouldForceFresh()
   const hasCat = !!category && category !== 'all'
   // 后台刷新回来后与"当前展示的列表"比对，有变化才回调（避免无意义重渲染）。
-  // fresh 与 cached 均按 is_pinned desc + published_at desc 排序，故逐 id 比对前缀即可。
+  // fresh 与 cached 均按 is_pinned desc + published_at desc + updated_at desc 排序，故逐 id 比对前缀即可。
   const notifyIfChanged = (shown, fresh) => {
     if (!onRefresh || !Array.isArray(fresh) || !fresh.length) return
     const sig = (arr) => arr.map((a) => a.id).join(',')
@@ -307,9 +307,10 @@ async function refreshListInBackground(opts, ck) {
     if (opts.authorEmail) q = q.eq('author_email', opts.authorEmail)
     if (opts.category && opts.category !== 'all') q = q.eq('category', opts.category)
     if (opts.tag) q = q.contains('tags', [opts.tag])
-    // 置顶文章排最前，其次按发布时间倒序
+    // 置顶文章排最前，其次按发布时间倒序；同发布时间或无发布时间（草稿）按最后编辑时间倒序
     q = q.order('is_pinned', { ascending: false })
     q = q.order('published_at', { ascending: false, nullsFirst: false })
+    q = q.order('updated_at', { ascending: false, nullsFirst: false })
     q = q.range(0, Math.max(0, (opts.limit || 50) - 1))
     const { data, error } = await withTimeout(q, '文章列表(后台刷新)')
     if (!error && data) {

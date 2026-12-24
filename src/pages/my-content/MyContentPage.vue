@@ -236,7 +236,7 @@
             </div>
             <p v-if="a.summary" class="cp-card-summary">{{ a.summary }}</p>
             <div class="cp-card-meta">
-              <span>{{ formatDate(a.published_at || a.updated_at) }}</span>
+              <span>{{ a.status === 'draft' ? '编辑于 ' : '发布于 ' }}{{ formatDateTime(a.published_at || a.updated_at) }}</span>
               <span class="cp-dot">·</span>
               <span>{{ a.views || 0 }} 浏览</span>
               <span v-if="a.is_pinned" class="cp-pinned">置顶</span>
@@ -569,21 +569,14 @@ async function onTogglePin(a) {
     list.sort(
       (x, y) =>
         (y.is_pinned ? 1 : 0) - (x.is_pinned ? 1 : 0) ||
-        new Date(y.published_at || 0) - new Date(x.published_at || 0)
+        new Date(y.published_at || 0) - new Date(x.published_at || 0) ||
+        new Date(y.updated_at || 0) - new Date(x.updated_at || 0)
     )
     articles.value = list
     toast(target ? '已置顶' : '已取消置顶', 'success')
   } catch (e) {
     toast('操作失败：' + toErrorMessage(e), 'error')
   }
-}
-
-function formatDate(s) {
-  if (!s) return ''
-  const d = new Date(s)
-  if (isNaN(d.getTime())) return ''
-  const p = (x) => String(x).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
 }
 
 function formatDateTime(s) {
