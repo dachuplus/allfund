@@ -3,7 +3,7 @@
     <h2 class="pi-title">π 计算速查表（1–100 × π）</h2>
     <p class="pi-intro">
       本表列出 <strong>1 到 100 每个整数乘以 π 的积</strong>（n × π），共 100 行，按每 25 个一组分成四段，便于对照速查。
-      所有数值由 <code>Math.PI</code> 当场计算，不做人工录入；可按需要切换 2 / 4 / 6 位小数。
+      所有数值按 <strong>π = 3.14</strong> 当场计算，不做人工录入；可按需要切换 2 / 4 / 6 位小数。
     </p>
 
     <!-- 一、速查工具 -->
@@ -41,7 +41,7 @@
           </div>
         </div>
       </div>
-      <p class="pi-tip">输入后按回车也可以。命中行会在下方表中高亮并滚动定位；π 取 3.141592653589793。</p>
+      <p class="pi-tip">输入后按回车也可以。命中行会在下方表中高亮并滚动定位；本表 π 统一取 3.14。</p>
     </section>
 
     <!-- 二、1–100 × π 全表 -->
@@ -62,7 +62,7 @@
                 :class="{ 'pi-hit': hit === r.n }"
               >
                 <td class="pi-n">{{ r.n }}</td>
-                <td class="pi-v">{{ fmt(r.n * Math.PI) }}</td>
+                <td class="pi-v">{{ fmt(r.n * PI) }}</td>
               </tr>
             </tbody>
           </table>
@@ -74,7 +74,7 @@
     <section class="pi-sec">
       <h3 class="pi-h">三、常用倍数速记</h3>
       <div class="pi-chips">
-        <span class="pi-chip" v-for="n in COMMON" :key="n">{{ n }}π = {{ fmt(n * Math.PI) }}</span>
+        <span class="pi-chip" v-for="n in COMMON" :key="n">{{ n }}π = {{ fmt(n * PI) }}</span>
       </div>
     </section>
 
@@ -95,7 +95,8 @@
 <script setup>
 import { ref, computed } from 'vue'
 
-// 口径：1–100 每个整数 × π；所有数值运行时由 Math.PI 计算，杜绝手写数字出错
+// 口径：1–100 每个整数 × π，π 统一取 3.14；所有数值运行时计算，杜绝手写数字出错
+const PI = 3.14
 const GROUPS = [
   { from: 1, to: 25 },
   { from: 26, to: 50 },
@@ -111,30 +112,30 @@ const fmt = (v) => v.toFixed(precision.value)
 
 const RULES = computed(() => [
   {
-    name: '逐项递推：每加 1 就加一个 π',
-    rule: '知道 n × π 后，加 3.1416（或 3.14）就得到 (n + 1) × π；倒着减一个 π 就得到前一项。',
-    demo: [`30π ≈ ${fmt(30 * Math.PI)}`, `31π ≈ ${fmt(31 * Math.PI)}`, `32π ≈ ${fmt(32 * Math.PI)}`],
+    name: '逐项递推：每加 1 就加 3.14',
+    rule: '本表 π 取 3.14：知道 n × π 后，加 3.14 就得到 (n + 1) × π；倒着减 3.14 就得到前一项。',
+    demo: [`30π ≈ ${fmt(30 * PI)}`, `31π ≈ ${fmt(31 * PI)}`, `32π ≈ ${fmt(32 * PI)}`],
   },
   {
     name: '拆整法：整十整百打底',
     rule: '把 n 拆成「整十 + 个位」，先查 10π / 20π / … / 100π，再加上个位对应的积。',
     demo: [
-      `37π = 30π + 7π ≈ ${fmt(37 * Math.PI)}`,
-      `68π = 70π − 2π ≈ ${fmt(68 * Math.PI)}`,
-      `99π = 100π − π ≈ ${fmt(99 * Math.PI)}`,
+      `37π = 30π + 7π ≈ ${fmt(37 * PI)}`,
+      `68π = 70π − 2π ≈ ${fmt(68 * PI)}`,
+      `99π = 100π − π ≈ ${fmt(99 * PI)}`,
     ],
   },
   {
-    name: '三种常用近似',
-    rule: '粗略估算取 3.14，常用精度取 3.1416，需要分数约分时取 22/7（误差约 0.04%）。',
-    demo: ['π ≈ 3.14', 'π ≈ 3.1416', 'π ≈ 22/7'],
+    name: '本表口径：π = 3.14',
+    rule: '本表统一按 3.14 计算，属于粗略估算口径；若需更高精度，可另用 3.1416 或 22/7（误差约 0.04%）。',
+    demo: ['π = 3.14', '10π = 31.4', '100π = 314'],
   },
   {
     name: '周长与面积直接套用',
     rule: '圆周长 C = 2πr，圆面积 S = πr²；先算出 2r 或 r²，再到表里直接读对应的积。',
     demo: [
-      `r = 5：C = 10π ≈ ${fmt(10 * Math.PI)}，S = 25π ≈ ${fmt(25 * Math.PI)}`,
-      `r = 10：C = 20π ≈ ${fmt(20 * Math.PI)}，S = 100π ≈ ${fmt(100 * Math.PI)}`,
+      `r = 5：C = 10π ≈ ${fmt(10 * PI)}，S = 25π ≈ ${fmt(25 * PI)}`,
+      `r = 10：C = 20π ≈ ${fmt(20 * PI)}，S = 100π ≈ ${fmt(100 * PI)}`,
     ],
   },
 ])
@@ -150,7 +151,7 @@ const qn = ref(null)
 const hit = ref(0)
 const piResult = computed(() => {
   const n = clamp(qn.value)
-  return n ? `${n} × π ≈ ${fmt(n * Math.PI)}` : '—'
+  return n ? `${n} × π ≈ ${fmt(n * PI)}` : '—'
 })
 
 function doFind() {
