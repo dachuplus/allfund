@@ -248,6 +248,12 @@
             <tr>
               <td>v4.3.0</td>
               <td>2026-12-24</td>
+              <td><code>34f48f9e</code></td>
+              <td><span class="version-history">历史版本（π计算固定 2 位小数，去掉精度切换）</span></td>
+            </tr>
+            <tr>
+              <td>v4.3.0</td>
+              <td>2026-12-24</td>
               <td><code>8006fe91</code></td>
               <td><span class="version-history">历史版本（π计算速查表按 π=3.14 计算）</span></td>
             </tr>
