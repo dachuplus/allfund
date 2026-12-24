@@ -248,6 +248,12 @@
             <tr>
               <td>v4.3.0</td>
               <td>2026-12-24</td>
+              <td><code>622ef73d</code></td>
+              <td><span class="version-history">历史版本（公众号推送区开放留言、原文链接、摘要、自定义作者参数）</span></td>
+            </tr>
+            <tr>
+              <td>v4.3.0</td>
+              <td>2026-12-24</td>
               <td><code>da039c56</code></td>
               <td><span class="version-history">历史版本（文章编辑器新增格式刷，与清除格式并列）</span></td>
             </tr>
