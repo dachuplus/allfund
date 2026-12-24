@@ -227,7 +227,7 @@ export const FEATURE_GROUPS = [
       { key: 'math-mul', label: '乘法口诀', desc: '奥数下的乘法口诀' },
       { key: 'math-square', label: '平方数表', desc: '奥数下的 1–100 平方数速查表（含反查与速算方法）' },
       { key: 'math-base', label: '进位制', desc: '奥数下的进位制转换与进位制计算器' },
-      { key: 'math-pi', label: 'π计算', desc: '奥数下的 1–100 × π 速查表（含精度切换与速算方法）' },
+      { key: 'math-pi', label: 'π计算', desc: '奥数下的 1–100 × 3.14 速查表（固定 2 位小数，含速算方法）' },
     ],
   },
   {

@@ -3,7 +3,7 @@
     <h2 class="pi-title">π 计算速查表（1–100 × π）</h2>
     <p class="pi-intro">
       本表列出 <strong>1 到 100 每个整数乘以 π 的积</strong>（n × π），共 100 行，按每 25 个一组分成四段，便于对照速查。
-      所有数值按 <strong>π = 3.14</strong> 当场计算，不做人工录入；可按需要切换 2 / 4 / 6 位小数。
+      所有数值按 <strong>π = 3.14</strong> 当场计算，不做人工录入；统一保留 <strong>2 位小数</strong>。
     </p>
 
     <!-- 一、速查工具 -->
@@ -27,26 +27,13 @@
           <span class="pi-result">{{ piResult }}</span>
           <button class="pi-btn" type="button" @click="doFind">定位</button>
         </div>
-        <div class="pi-tool">
-          <span class="pi-label">小数位数</span>
-          <div class="pi-precision">
-            <button
-              v-for="p in PRECISIONS"
-              :key="p"
-              type="button"
-              class="pi-precision-btn"
-              :class="{ active: precision === p }"
-              @click="precision = p"
-            >{{ p }} 位</button>
-          </div>
-        </div>
       </div>
-      <p class="pi-tip">输入后按回车也可以。命中行会在下方表中高亮并滚动定位；本表 π 统一取 3.14。</p>
+      <p class="pi-tip">输入后按回车也可以。命中行会在下方表中高亮并滚动定位；本表 π 统一取 3.14，结果保留 2 位小数。</p>
     </section>
 
     <!-- 二、1–100 × π 全表 -->
     <section class="pi-sec">
-      <h3 class="pi-h">二、1–100 × π 全表（{{ precision }} 位小数）</h3>
+      <h3 class="pi-h">二、1–100 × π 全表（保留 2 位小数）</h3>
       <div class="pi-groups">
         <div class="pi-group" v-for="g in GROUPS" :key="g.from">
           <h4 class="pi-group-h">{{ g.from }} – {{ g.to }}</h4>
@@ -103,12 +90,11 @@ const GROUPS = [
   { from: 51, to: 75 },
   { from: 76, to: 100 },
 ]
-const PRECISIONS = [2, 4, 6]
 const COMMON = [1, 2, 3, 4, 5, 6, 8, 10, 20, 25, 50, 100]
 const rowsOf = (g) => Array.from({ length: g.to - g.from + 1 }, (_, i) => ({ n: g.from + i }))
 
-const precision = ref(4)
-const fmt = (v) => v.toFixed(precision.value)
+// π 取 3.14，统一保留 2 位小数
+const fmt = (v) => v.toFixed(2)
 
 const RULES = computed(() => [
   {
@@ -257,31 +243,6 @@ function doFind() {
   background: #f3f2f1;
   border: 1px solid #b1b4b6;
   padding: 4px 8px;
-}
-.pi-precision {
-  display: inline-flex;
-}
-.pi-precision-btn {
-  background: #ffffff;
-  color: #0b0c0c;
-  border: 1px solid #b1b4b6;
-  padding: 6px 12px;
-  font-size: 13px;
-  cursor: pointer;
-  margin-left: -1px;
-}
-.pi-precision-btn:first-child {
-  margin-left: 0;
-}
-.pi-precision-btn.active {
-  background: #1d70b8;
-  border-color: #1d70b8;
-  color: #ffffff;
-  font-weight: 700;
-  position: relative;
-}
-.pi-precision-btn:hover:not(.active) {
-  background: #f3f2f1;
 }
 
 /* 全表：四段并排，窄屏自动降为两列 / 一列 */
