@@ -209,8 +209,27 @@
                 <span class="ed-label">公众号 AppSecret *</span>
                 <input v-model="wechatAppSecret" type="password" class="ed-input" placeholder="AppSecret（仅本次使用，不存储）" />
               </label>
+              <label class="ed-field">
+                <span class="ed-label">作者署名（≤16 字，可选）</span>
+                <input v-model="wechatCustomAuthor" class="ed-input" maxlength="16" placeholder="留空则不显示作者" />
+              </label>
             </template>
-            <p class="ed-hint">常州小厨 / 常州大厨为预设公众号，凭据仅在服务端使用、不写入网页；选「自定义」可临时填其他公众号。若提示 IP 白名单错误，请将上方 IP 加入公众号后台「IP 白名单」后重试。</p>
+            <div class="ed-wx-params">
+              <span class="ed-label">草稿参数</span>
+              <label class="ed-field">
+                <span class="ed-label">摘要（留空则用上方文章摘要，≤120 字）</span>
+                <input v-model="wechatDigest" class="ed-input" maxlength="120" placeholder="留空则使用文章摘要" />
+              </label>
+              <label class="ed-field">
+                <span class="ed-label">原文链接（可选，点击「阅读原文」跳转）</span>
+                <input v-model="wechatSourceUrl" class="ed-input" type="url" placeholder="https://..." />
+              </label>
+              <div class="ed-wx-opts">
+                <label class="ed-wx-opt"><input type="checkbox" v-model="wechatOpenComment" /> 开启留言</label>
+                <label v-if="wechatOpenComment" class="ed-wx-opt"><input type="checkbox" v-model="wechatFansOnlyComment" /> 仅粉丝可评论</label>
+              </div>
+            </div>
+            <p class="ed-hint">常州小厨 / 常州大厨为预设公众号，凭据仅在服务端使用、不写入网页；选「自定义」可临时填其他公众号。若提示 IP 白名单错误，请将上方 IP 加入公众号后台「IP 白名单」后重试。原创声明与赞赏微信接口不支持，需在公众号后台草稿箱手动开启。</p>
           </template>
         </div>
 
@@ -831,6 +850,11 @@ const WECHAT_AUTHOR = {
 }
 const wechatAppId = ref('')
 const wechatAppSecret = ref('')
+const wechatCustomAuthor = ref('')
+const wechatDigest = ref('')
+const wechatSourceUrl = ref('')
+const wechatOpenComment = ref(true)
+const wechatFansOnlyComment = ref(false)
 const wechatResult = ref(null)  // { success, message/error } | null
 const wechatPublishing = ref(false)
 const detectedIp = ref('')
@@ -1431,7 +1455,11 @@ async function pushToWechat() {
         content: form.value.content,
         summary: form.value.summary.trim(),
         cover_image: form.value.cover_image.trim() || '',
-        author: WECHAT_AUTHOR[wechatAccount.value] || '',
+        author: wechatAccount.value === 'custom' ? wechatCustomAuthor.value.trim() : (WECHAT_AUTHOR[wechatAccount.value] || ''),
+        digest: wechatDigest.value.trim(),
+        content_source_url: wechatSourceUrl.value.trim(),
+        need_open_comment: wechatOpenComment.value ? 1 : 0,
+        only_fans_can_comment: wechatFansOnlyComment.value ? 1 : 0,
       }),
     })
     const data = await res.json()
@@ -1711,6 +1739,10 @@ onUnmounted(() => {
 .ed-wx-account-opts { display: flex; flex-wrap: wrap; gap: 16px; }
 .ed-wx-account { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; color: var(--text-primary); cursor: pointer; }
 .ed-wx-account input[type="radio"] { width: 16px; height: 16px; accent-color: #1d70b8; cursor: pointer; }
+.ed-wx-params { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid #b1b4b6; padding-top: 10px; }
+.ed-wx-opts { display: flex; flex-wrap: wrap; gap: 18px; }
+.ed-wx-opt { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--text-primary); cursor: pointer; }
+.ed-wx-opt input[type="checkbox"] { width: 16px; height: 16px; accent-color: #1d70b8; cursor: pointer; }
 
 /* 微信发布结果 */
 .ed-wechat-result {

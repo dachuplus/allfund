@@ -197,17 +197,19 @@ async function getAccessToken(appId, appSecret) {
   return data.access_token
 }
 
-/** 创建草稿并返回 media_id */
-async function createDraft(accessToken, title, content, summary, coverImage, author, thumbMediaId) {
+/** 创建草稿并返回 media_id（参数对应微信 draft/add 接口） */
+async function createDraft(accessToken, title, content, summary, coverImage, author, thumbMediaId, opts = {}) {
   const articles = [{
     title,
     author: author || '',
-    digest: summary || '',
+    digest: opts.digest !== undefined && opts.digest !== null ? String(opts.digest).trim() : (summary || ''),
     content,
     thumb_media_id: thumbMediaId || '',
-    need_open_comment: 0,
-    only_fans_can_comment: 0,
+    need_open_comment: opts.need_open_comment ? 1 : 0,
+    only_fans_can_comment: opts.need_open_comment && opts.only_fans_can_comment ? 1 : 0,
   }]
+  const sourceUrl = String(opts.content_source_url || '').trim()
+  if (sourceUrl) articles[0].content_source_url = sourceUrl.slice(0, 1000)
   const res = await fetch(`${WECHAT_API_BASE}/cgi-bin/draft/add?access_token=${accessToken}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -246,7 +248,10 @@ export async function onRequestPost(context) {
 
   try {
     const body = await context.request.json()
-    const { account, appid, appsecret, title, content, summary, cover_image, author } = body
+    const {
+      account, appid, appsecret, title, content, summary, cover_image, author,
+      digest, content_source_url, need_open_comment, only_fans_can_comment,
+    } = body
 
     // 解析目标公众号：预设 account → 从 Supabase 读凭据；否则用调用方直传 appid/appsecret（兼容旧用法）
     const env = context.env || {}
@@ -282,7 +287,14 @@ export async function onRequestPost(context) {
     // 3. 创建草稿（封面素材 ID 来自数据库凭据，避免 40007 invalid media_id）
     // 预设公众号用服务端署名；自定义公众号沿用调用方传入的 author（兼容旧用法）
     const useAuthor = ACCOUNT_AUTHOR[account] || author || ''
-    const mediaId = await createDraft(token, title, htmlContent, summary, cover_image, useAuthor, useThumb)
+    const draftOpts = {
+      digest,
+      content_source_url,
+      // 默认开启留言（旧客户端不传时同样生效）；仅粉丝可评论需同时开启留言
+      need_open_comment: need_open_comment === undefined ? 1 : !!need_open_comment,
+      only_fans_can_comment: !!only_fans_can_comment,
+    }
+    const mediaId = await createDraft(token, title, htmlContent, summary, cover_image, useAuthor, useThumb, draftOpts)
 
     // 4. 发布：认证号可直接群发；个人未认证号无群发权限（48001），降级为「已入草稿箱，去后台手动发布」
     let publishResult = null
