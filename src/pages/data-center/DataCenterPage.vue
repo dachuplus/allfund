@@ -248,6 +248,12 @@
             <tr>
               <td>v4.3.0</td>
               <td>2026-12-24</td>
+              <td><code>1c010490</code></td>
+              <td><span class="version-history">历史版本（文章列表显示编辑/发布时间精确到分，草稿按最后编辑时间排序）</span></td>
+            </tr>
+            <tr>
+              <td>v4.3.0</td>
+              <td>2026-12-24</td>
               <td><code>34f48f9e</code></td>
               <td><span class="version-history">历史版本（π计算固定 2 位小数，去掉精度切换）</span></td>
             </tr>
