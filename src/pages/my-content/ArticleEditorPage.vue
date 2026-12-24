@@ -121,7 +121,9 @@
                 <option value="32px">32</option>
               </select>
             </div>
-            <div class="ed-tool-group">
+            <div class="ed-tool-group" @mousedown.prevent>
+              <button class="ed-tool" type="button" title="格式刷：先把光标放到带格式的文字上，点此按钮，再选中目标文字即可套用格式（Esc 取消）"
+                :class="{ active: !!brush }" @click="toggleFormatBrush">格式刷</button>
               <button class="ed-tool" type="button" title="清除格式：选中文字只清选中部分；未选中则清整篇" @click="clearFormatting">清除格式</button>
             </div>
             <div class="ed-tool-group ed-tool-group--mode">
@@ -131,12 +133,13 @@
             <input ref="fileInput" type="file" accept="image/*" style="display:none" @change="onFileChange" />
           </div>
 
+          <div v-if="brush" class="ed-brush-tip">格式刷已开启：请在正文中选中要套用格式的文字，松开鼠标即生效（按 Esc 取消）</div>
           <div class="ed-word-count ed-word-count--top">正文：<strong>{{ contentWordCount }}</strong> 字</div>
           <div class="ed-editor-wrap">
             <div v-show="editMode==='wysiwyg'" ref="wysiwyg" class="ed-wysiwyg" contenteditable="true" spellcheck="false"
               data-placeholder="在这里直接写文章。粘贴表格会显示成真正的表格，可直接改单元格；点「源码」可查看 Markdown。"
               @input="onWysiwygInput" @paste="onWysiwygPaste"
-              @keyup="syncActiveFormats" @mouseup="syncActiveFormats" @focus="syncActiveFormats"></div>
+              @keyup="onEditorKeyUp" @mouseup="onEditorMouseUp" @focus="syncActiveFormats"></div>
             <textarea v-show="editMode==='source'" ref="textarea" v-model="form.content" class="ed-textarea"
               placeholder="Markdown 源码：# 标题、**粗体**、*斜体*、`代码`、``` 代码块、> 引用、- 列表、[链接](url)、![图片](url)。"
               @mousedown="onTextareaMouseDown"
@@ -258,6 +261,9 @@ const activeFormats = ref({
   ul: false, ol: false,
   justifyLeft: false, justifyCenter: false, justifyRight: false, justifyFull: false,
 })
+// 格式刷：捕获源格式 → 选中目标文字套用
+const brush = ref(null)
+const BRUSH_BLOCK_PROPS = ['text-align', 'line-height', 'margin-top', 'margin-bottom']
 let syncingWysiwyg = false
 let formatSyncRaf = 0
 const lastUploadedUrl = ref('')
@@ -399,6 +405,7 @@ function onWysiwygInput() {
 
 function switchMode(next) {
   if (next === editMode.value) return
+  brush.value = null
   if (next === 'source') {
     onWysiwygInput()
     editMode.value = next
@@ -551,8 +558,118 @@ function stripMarkdownFormatting(md) {
   return normalizePlainText(s)
 }
 
+/** 从当前光标/选区捕获源格式：粗体、斜体、字号、段落样式 */
+function captureBrushStyle() {
+  const el = wysiwyg.value
+  const sel = typeof window.getSelection === 'function' ? window.getSelection() : null
+  if (!el || !sel || !sel.rangeCount || !sel.anchorNode || !el.contains(sel.anchorNode)) return null
+  let node = sel.anchorNode
+  if (node.nodeType === 3) node = node.parentNode
+  let bold = false
+  let italic = false
+  let fontSize = ''
+  let blockEl = null
+  while (node && node !== el) {
+    if (node.nodeType === 1) {
+      const tag = (node.nodeName || '').toUpperCase()
+      if (/^(P|DIV|H[1-4]|BLOCKQUOTE|LI)$/.test(tag) && !blockEl) blockEl = node
+      if (tag === 'STRONG' || tag === 'B') bold = true
+      if (tag === 'EM' || tag === 'I') italic = true
+      const fs = node.style && node.style.fontSize ? String(node.style.fontSize) : ''
+      if (fs) fontSize = fs
+    }
+    node = node.parentNode
+  }
+  try {
+    if (document.queryCommandState('bold')) bold = true
+    if (document.queryCommandState('italic')) italic = true
+  } catch (_) { /* 忽略不支持的浏览器 */ }
+  let blockStyle = ''
+  if (blockEl && blockEl.style) {
+    blockStyle = BRUSH_BLOCK_PROPS
+      .map((k) => {
+        const v = blockEl.style.getPropertyValue(k)
+        return v ? k + ':' + v : ''
+      })
+      .filter(Boolean)
+      .join(';')
+  }
+  if (!bold && !italic && !fontSize && !blockStyle) return null
+  return { bold, italic, fontSize, blockStyle }
+}
+
+function toggleFormatBrush() {
+  if (brush.value) { brush.value = null; return }
+  if (editMode.value !== 'wysiwyg') {
+    toast('格式刷请在「所见即所得」模式下使用', 'info')
+    return
+  }
+  const style = captureBrushStyle()
+  if (!style) {
+    toast('请先把光标放到带格式的文字上，再点格式刷', 'info')
+    return
+  }
+  brush.value = style
+  toast('格式刷已开启：选中要套用格式的文字', 'info')
+}
+
+function applyFormatBrush() {
+  const b = brush.value
+  const el = wysiwyg.value
+  if (!b || !el || editMode.value !== 'wysiwyg') return
+  const sel = typeof window.getSelection === 'function' ? window.getSelection() : null
+  if (!sel || !sel.rangeCount || sel.isCollapsed || !sel.anchorNode || !el.contains(sel.anchorNode)) return
+  const text = sel.toString()
+  if (!text || !text.trim()) return
+  let html = escapeHtml(text)
+  if (b.fontSize) html = '<span style="font-size:' + escapeHtml(b.fontSize) + '">' + html + '</span>'
+  if (b.bold) html = '<strong>' + html + '</strong>'
+  if (b.italic) html = '<em>' + html + '</em>'
+  focusWysiwyg()
+  try {
+    document.execCommand('insertHTML', false, html)
+  } catch (_) {
+    return
+  }
+  if (b.blockStyle) {
+    let node = sel.anchorNode
+    while (node && node !== el) {
+      if (node.nodeType === 1 && /^(P|DIV|H[1-4]|BLOCKQUOTE|LI)$/.test(node.nodeName || '')) {
+        b.blockStyle.split(';').forEach((pair) => {
+          const idx = pair.indexOf(':')
+          if (idx > 0) node.style.setProperty(pair.slice(0, idx).trim(), pair.slice(idx + 1).trim())
+        })
+        break
+      }
+      node = node.parentNode
+    }
+  }
+  brush.value = null
+  onWysiwygInput()
+  syncActiveFormats()
+  toast('格式已套用', 'success')
+}
+
+function onEditorMouseUp() {
+  syncActiveFormats()
+  if (brush.value) applyFormatBrush()
+}
+
+function onEditorKeyUp(e) {
+  syncActiveFormats()
+  if (brush.value && e.key !== 'Escape') applyFormatBrush()
+}
+
+function onDocumentKeyDown(e) {
+  if (e.key === 'Escape' && brush.value) {
+    brush.value = null
+    e.preventDefault()
+  }
+}
+
 /** 清除格式：有选中只清选中，没选中清整篇；保留段落换行 */
 function clearFormatting() {
+  brush.value = null
   if (editMode.value === 'wysiwyg') {
     const el = wysiwyg.value
     if (!el) return
@@ -1344,6 +1461,7 @@ async function pushToWechat() {
 
 onMounted(async () => {
   document.addEventListener('selectionchange', onDocumentSelectionChange)
+  document.addEventListener('keydown', onDocumentKeyDown)
   await load()
   checkLocalDraft()   // 回填完成后再检测本地草稿，避免回填内容触发的自动保存覆盖草稿
   initializing = false
@@ -1355,6 +1473,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   document.removeEventListener('selectionchange', onDocumentSelectionChange)
+  document.removeEventListener('keydown', onDocumentKeyDown)
   if (formatSyncRaf) cancelAnimationFrame(formatSyncRaf)
 })
 </script>
@@ -1500,6 +1619,14 @@ onUnmounted(() => {
 }
 .ed-tool:hover { background: #e8e8e8; }
 .ed-tool.active { background: #1d70b8; color: #fff; border-color: #1d70b8; }
+.ed-brush-tip {
+  background: #d6e8f5;
+  border-left: 4px solid #1d70b8;
+  color: #0b0c0c;
+  font-size: 13px;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+}
 .ed-editor-wrap { position: relative; }
 .ed-textarea {
   border: 2px solid #b1b4b6;
