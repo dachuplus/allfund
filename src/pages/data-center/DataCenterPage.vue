@@ -247,6 +247,12 @@
             </tr>
             <tr>
               <td>v4.3.0</td>
+              <td>2026-12-25</td>
+              <td><code>a55ac462</code></td>
+              <td><span class="version-history">历史版本（公众号推送区补齐 draft/add 全参数与封面/正文图片上传）</span></td>
+            </tr>
+            <tr>
+              <td>v4.3.0</td>
               <td>2026-12-24</td>
               <td><code>622ef73d</code></td>
               <td><span class="version-history">历史版本（公众号推送区开放留言、原文链接、摘要、自定义作者参数）</span></td>
