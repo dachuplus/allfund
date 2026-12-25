@@ -209,27 +209,102 @@
                 <span class="ed-label">公众号 AppSecret *</span>
                 <input v-model="wechatAppSecret" type="password" class="ed-input" placeholder="AppSecret（仅本次使用，不存储）" />
               </label>
-              <label class="ed-field">
-                <span class="ed-label">作者署名（≤16 字，可选）</span>
-                <input v-model="wechatCustomAuthor" class="ed-input" maxlength="16" placeholder="留空则不显示作者" />
-              </label>
             </template>
             <div class="ed-wx-params">
-              <span class="ed-label">草稿参数</span>
-              <label class="ed-field">
-                <span class="ed-label">摘要（留空则用上方文章摘要，≤120 字）</span>
-                <input v-model="wechatDigest" class="ed-input" maxlength="120" placeholder="留空则使用文章摘要" />
-              </label>
-              <label class="ed-field">
-                <span class="ed-label">原文链接（可选，点击「阅读原文」跳转）</span>
-                <input v-model="wechatSourceUrl" class="ed-input" type="url" placeholder="https://..." />
-              </label>
-              <div class="ed-wx-opts">
-                <label class="ed-wx-opt"><input type="checkbox" v-model="wechatOpenComment" /> 开启留言</label>
-                <label v-if="wechatOpenComment" class="ed-wx-opt"><input type="checkbox" v-model="wechatFansOnlyComment" /> 仅粉丝可评论</label>
+              <span class="ed-label">草稿参数（对应微信 draft/add）</span>
+
+              <div class="ed-wx-accounts">
+                <span class="ed-label">文章类型 article_type</span>
+                <div class="ed-wx-account-opts">
+                  <label class="ed-wx-account"><input type="radio" name="wechat-article-type" value="news" v-model="wechatArticleType" /> 图文消息 news</label>
+                  <label class="ed-wx-account"><input type="radio" name="wechat-article-type" value="newspic" v-model="wechatArticleType" /> 图片消息 newspic</label>
+                </div>
               </div>
+
+              <label class="ed-field">
+                <span class="ed-label">微信标题 title（必填，≤32 字；留空用文章标题）</span>
+                <input v-model="wechatTitle" class="ed-input" maxlength="32" :placeholder="form.title.slice(0, 32) || '留空则使用文章标题'" />
+              </label>
+              <label class="ed-field">
+                <span class="ed-label">作者署名 author（≤16 字，可修改默认署名）</span>
+                <input v-model="wechatAuthor" class="ed-input" maxlength="16" placeholder="留空则不显示作者" />
+              </label>
+
+              <template v-if="wechatArticleType === 'news'">
+                <label class="ed-field">
+                  <span class="ed-label">摘要 digest（≤120 字，留空用文章摘要）</span>
+                  <input v-model="wechatDigest" class="ed-input" maxlength="120" placeholder="留空则使用文章摘要" />
+                </label>
+                <label class="ed-field">
+                  <span class="ed-label">原文链接 content_source_url（≤1KB）</span>
+                  <input v-model="wechatSourceUrl" class="ed-input" type="url" placeholder="https://..." />
+                </label>
+                <div class="ed-wx-upload">
+                  <span class="ed-label">封面图片 thumb_media_id（永久素材 ID）</span>
+                  <div class="ed-wx-upload-row">
+                    <input v-model="wechatThumbId" class="ed-input" placeholder="留空用账号默认封面，或上传新封面" />
+                    <button type="button" class="ed-wx-btn" :disabled="wechatUploading" @click="triggerWechatUpload('cover')">上传封面</button>
+                  </div>
+                  <img v-if="wechatCoverUrl" :src="wechatCoverUrl" class="ed-wx-cover" alt="已上传封面" />
+                </div>
+                <div class="ed-wx-upload">
+                  <span class="ed-label">正文图片（上传后自动插入正文，外链会被微信过滤）</span>
+                  <button type="button" class="ed-wx-btn" :disabled="wechatUploading" @click="triggerWechatUpload('content')">上传正文图片并插入</button>
+                </div>
+              </template>
+
+              <div v-else class="ed-wx-upload">
+                <span class="ed-label">图片列表 image_info（1–20 张永久 media_id，首张为封面）</span>
+                <div class="ed-wx-upload-row">
+                  <input v-model="wechatNewImageId" class="ed-input" placeholder="输入永久 media_id 后点添加" />
+                  <button type="button" class="ed-wx-btn" @click="addWechatImageId">添加</button>
+                  <button type="button" class="ed-wx-btn" :disabled="wechatUploading" @click="triggerWechatUpload('image')">上传图片</button>
+                </div>
+                <ul v-if="wechatImageList.length" class="ed-wx-imgids">
+                  <li v-for="(id, idx) in wechatImageList" :key="id + '_' + idx">
+                    <span class="ed-wx-imgid">{{ idx + 1 }}. {{ id }}</span>
+                    <button type="button" class="ed-wx-btn ed-wx-btn--sm" :disabled="idx === 0" @click="moveWechatImage(idx, -1)">上移</button>
+                    <button type="button" class="ed-wx-btn ed-wx-btn--sm" :disabled="idx === wechatImageList.length - 1" @click="moveWechatImage(idx, 1)">下移</button>
+                    <button type="button" class="ed-wx-btn ed-wx-btn--sm" @click="removeWechatImage(idx)">删除</button>
+                  </li>
+                </ul>
+              </div>
+
+              <div class="ed-wx-upload">
+                <span class="ed-label">封面裁剪 cover_info（可选，坐标 0–1；news 支持 2.35_1 / 1_1）</span>
+                <div class="ed-wx-crop-row">
+                  <select v-model="wechatCrop.ratio" class="ed-select">
+                    <option value="2.35_1">2.35_1</option>
+                    <option value="1_1">1_1</option>
+                    <option v-if="wechatArticleType === 'newspic'" value="16_9">16_9</option>
+                  </select>
+                  <input v-model="wechatCrop.x1" class="ed-input ed-wx-num" type="number" step="0.01" min="0" max="1" placeholder="x1" />
+                  <input v-model="wechatCrop.y1" class="ed-input ed-wx-num" type="number" step="0.01" min="0" max="1" placeholder="y1" />
+                  <input v-model="wechatCrop.x2" class="ed-input ed-wx-num" type="number" step="0.01" min="0" max="1" placeholder="x2" />
+                  <input v-model="wechatCrop.y2" class="ed-input ed-wx-num" type="number" step="0.01" min="0" max="1" placeholder="y2" />
+                  <button type="button" class="ed-wx-btn" @click="addWechatCrop">添加裁剪</button>
+                </div>
+                <div v-if="wechatCrops.length" class="ed-wx-crops">
+                  <span v-for="(c, i) in wechatCrops" :key="i" class="ed-wx-crop-item">
+                    {{ c.ratio }} ({{ c.x1 }},{{ c.y1 }},{{ c.x2 }},{{ c.y2 }})
+                    <button type="button" class="ed-wx-btn ed-wx-btn--sm" @click="wechatCrops.splice(i, 1)">删除</button>
+                  </span>
+                </div>
+              </div>
+
+              <label class="ed-field">
+                <span class="ed-label">文末商品 product_key（可选，需公众号已开通带货能力）</span>
+                <input v-model="wechatProductKey" class="ed-input" placeholder="留空则不插入商品" />
+              </label>
+
+              <div class="ed-wx-opts">
+                <label class="ed-wx-opt"><input type="checkbox" v-model="wechatOpenComment" /> 开启留言 need_open_comment</label>
+                <label v-if="wechatOpenComment" class="ed-wx-opt"><input type="checkbox" v-model="wechatFansOnlyComment" /> 仅粉丝可评论 only_fans_can_comment</label>
+              </div>
+              <p v-if="wechatUploadMsg" class="ed-hint">{{ wechatUploadMsg }}</p>
             </div>
-            <p class="ed-hint">常州小厨 / 常州大厨为预设公众号，凭据仅在服务端使用、不写入网页；选「自定义」可临时填其他公众号。若提示 IP 白名单错误，请将上方 IP 加入公众号后台「IP 白名单」后重试。原创声明与赞赏微信接口不支持，需在公众号后台草稿箱手动开启。</p>
+            <input ref="wechatFileInput" type="file" accept="image/jpeg,image/png,image/gif,image/bmp" style="display:none" @change="onWechatFileChange" />
+            <p class="ed-hint">常州小厨 / 常州大厨为预设公众号，凭据仅在服务端使用、不写入网页；选「自定义」可临时填其他公众号。图文正文需少于 2 万字符且小于 1MB，正文图片请用上方按钮上传；图片消息正文仅支持纯文本。若提示 IP 白名单错误，请将上方 IP 加入公众号后台「IP 白名单」后重试。原创声明与赞赏微信接口不支持，需在公众号后台草稿箱手动开启。</p>
           </template>
         </div>
 
@@ -252,7 +327,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuth } from '../../composables/useAuth'
 import {
@@ -850,11 +925,24 @@ const WECHAT_AUTHOR = {
 }
 const wechatAppId = ref('')
 const wechatAppSecret = ref('')
-const wechatCustomAuthor = ref('')
+const wechatArticleType = ref('news')
+const wechatTitle = ref('')
+const wechatAuthor = ref(WECHAT_AUTHOR['changzhou-xiaochu'])
 const wechatDigest = ref('')
 const wechatSourceUrl = ref('')
+const wechatThumbId = ref('')
+const wechatCoverUrl = ref('')
+const wechatNewImageId = ref('')
+const wechatImageList = ref([])
+const wechatCrop = reactive({ ratio: '2.35_1', x1: '0', y1: '0', x2: '1', y2: '1' })
+const wechatCrops = ref([])
+const wechatProductKey = ref('')
 const wechatOpenComment = ref(true)
 const wechatFansOnlyComment = ref(false)
+const wechatUploading = ref(false)
+const wechatUploadMsg = ref('')
+const wechatUploadKind = ref('cover')
+const wechatFileInput = ref(null)
 const wechatResult = ref(null)  // { success, message/error } | null
 const wechatPublishing = ref(false)
 const detectedIp = ref('')
@@ -880,6 +968,10 @@ async function detectEgressIp() {
 /** 勾选/取消同步时触发 IP 检测 */
 watch(wechatEnabled, (val) => {
   if (val) detectEgressIp()
+})
+watch(wechatAccount, (key) => {
+  // 切换公众号时更新默认署名；用户仍可手动修改推送区里的作者
+  wechatAuthor.value = WECHAT_AUTHOR[key] || ''
 })
 
 /** 复制 IP 到剪贴板 */
@@ -1438,6 +1530,117 @@ function translateWechatErr(code, msg) {
   return map[code] || msg || '未知错误'
 }
 
+/** 公众号图片上传：封面永久素材 / 图片消息永久素材 / 正文内图片 */
+function triggerWechatUpload(kind) {
+  wechatUploadKind.value = kind
+  wechatUploadMsg.value = ''
+  if (wechatFileInput.value) wechatFileInput.value.click()
+}
+
+async function onWechatFileChange(e) {
+  const file = e.target.files && e.target.files[0]
+  if (!file) return
+  e.target.value = ''
+  const kind = wechatUploadKind.value
+  const isContent = kind === 'content'
+  if (isContent && !/\.(jpe?g|png)$/i.test(file.name || '')) {
+    wechatUploadMsg.value = '正文图片仅支持 jpg / png'
+    return
+  }
+  if (file.size > (isContent ? 1024 * 1024 : 10 * 1024 * 1024)) {
+    wechatUploadMsg.value = isContent ? '正文图片不能超过 1MB' : '封面图片不能超过 10MB'
+    return
+  }
+  wechatUploading.value = true
+  wechatUploadMsg.value = '上传中…'
+  try {
+    const dataURL = await new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result || ''))
+      reader.onerror = () => reject(new Error('读取图片失败'))
+      reader.readAsDataURL(file)
+    })
+    const payload = {
+      account: wechatAccount.value,
+      action: 'upload_image',
+      kind: isContent ? 'content' : 'cover',
+      filename: file.name,
+      data: dataURL,
+    }
+    if (wechatAccount.value === 'custom') {
+      payload.appid = wechatAppId.value.trim()
+      payload.appsecret = wechatAppSecret.value.trim()
+    }
+    const res = await fetch('/api/wechat-publish', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    const data = await res.json()
+    if (!res.ok || !data.success) throw new Error(data.error || '上传失败')
+    if (isContent) {
+      if (data.url) {
+        form.value.content = (form.value.content || '').trimEnd() + '\n\n![图片](' + data.url + ')\n'
+        wechatUploadMsg.value = '正文图片已上传并插入文章末尾'
+        toast('正文图片已插入', 'success')
+      }
+    } else if (kind === 'cover') {
+      wechatThumbId.value = data.media_id || ''
+      wechatCoverUrl.value = data.url || ''
+      wechatUploadMsg.value = '封面已上传，media_id 已填入'
+      toast('封面上传成功', 'success')
+    } else {
+      if (data.media_id) {
+        wechatImageList.value.push(data.media_id)
+        wechatUploadMsg.value = '图片已上传并加入图片列表'
+        toast('图片上传成功', 'success')
+      }
+    }
+  } catch (err) {
+    wechatUploadMsg.value = '上传失败：' + (err.message || String(err))
+    toast('微信图片上传失败', 'error')
+  } finally {
+    wechatUploading.value = false
+  }
+}
+
+function addWechatImageId() {
+  const id = wechatNewImageId.value.trim()
+  if (!id) return
+  if (wechatImageList.value.length >= 20) {
+    toast('图片消息最多 20 张图片', 'error')
+    return
+  }
+  wechatImageList.value.push(id)
+  wechatNewImageId.value = ''
+}
+
+function moveWechatImage(idx, delta) {
+  const next = idx + delta
+  if (next < 0 || next >= wechatImageList.value.length) return
+  const list = wechatImageList.value.slice()
+  const tmp = list[idx]
+  list[idx] = list[next]
+  list[next] = tmp
+  wechatImageList.value = list
+}
+
+function removeWechatImage(idx) {
+  wechatImageList.value = wechatImageList.value.filter((_, i) => i !== idx)
+}
+
+function addWechatCrop() {
+  const c = {
+    ratio: wechatCrop.ratio,
+    x1: String(wechatCrop.x1 ?? 0),
+    y1: String(wechatCrop.y1 ?? 0),
+    x2: String(wechatCrop.x2 ?? 1),
+    y2: String(wechatCrop.y2 ?? 1),
+  }
+  wechatCrops.value = [...wechatCrops.value, c]
+  toast('已添加一条封面裁剪', 'success')
+}
+
 /** 推送文章到微信公众号 — 通过 EdgeOne 函数代理调用微信 API */
 async function pushToWechat() {
   wechatResult.value = null
@@ -1451,13 +1654,18 @@ async function pushToWechat() {
         account: wechatAccount.value,
         appid: wechatAccount.value === 'custom' ? wechatAppId.value.trim() : '',
         appsecret: wechatAccount.value === 'custom' ? wechatAppSecret.value.trim() : '',
-        title: form.value.title.trim(),
+        title: wechatTitle.value.trim() || form.value.title.trim(),
         content: form.value.content,
         summary: form.value.summary.trim(),
         cover_image: form.value.cover_image.trim() || '',
-        author: wechatAccount.value === 'custom' ? wechatCustomAuthor.value.trim() : (WECHAT_AUTHOR[wechatAccount.value] || ''),
+        article_type: wechatArticleType.value,
+        author: wechatAuthor.value.trim(),
         digest: wechatDigest.value.trim(),
         content_source_url: wechatSourceUrl.value.trim(),
+        thumb_media_id: wechatThumbId.value.trim(),
+        image_list: wechatImageList.value.slice(),
+        crop_percent_list: wechatCrops.value.slice(),
+        product_key: wechatProductKey.value.trim(),
         need_open_comment: wechatOpenComment.value ? 1 : 0,
         only_fans_can_comment: wechatFansOnlyComment.value ? 1 : 0,
       }),
@@ -1743,6 +1951,33 @@ onUnmounted(() => {
 .ed-wx-opts { display: flex; flex-wrap: wrap; gap: 18px; }
 .ed-wx-opt { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--text-primary); cursor: pointer; }
 .ed-wx-opt input[type="checkbox"] { width: 16px; height: 16px; accent-color: #1d70b8; cursor: pointer; }
+.ed-wx-upload { display: flex; flex-direction: column; gap: 6px; }
+.ed-wx-upload-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ed-wx-upload-row .ed-input { flex: 1; min-width: 180px; }
+.ed-wx-btn {
+  background: #f3f2f1;
+  border: 1px solid #b1b4b6;
+  color: #1d70b8;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 7px 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ed-wx-btn:hover:not(:disabled) { background: #e8e8e8; }
+.ed-wx-btn:disabled { opacity: 0.5; cursor: default; }
+.ed-wx-btn--sm { padding: 2px 8px; font-size: 12px; }
+.ed-wx-cover { max-width: 160px; max-height: 100px; border: 1px solid #b1b4b6; display: block; }
+.ed-wx-imgids { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.ed-wx-imgids li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; }
+.ed-wx-imgid { flex: 1; min-width: 180px; word-break: break-all; }
+.ed-wx-crop-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ed-wx-num { width: 66px; }
+.ed-wx-crops { display: flex; flex-wrap: wrap; gap: 6px; }
+.ed-wx-crop-item {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: #fff; border: 1px solid #b1b4b6; padding: 2px 6px; font-size: 12px;
+}
 
 /* 微信发布结果 */
 .ed-wechat-result {

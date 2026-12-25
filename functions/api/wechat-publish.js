@@ -197,23 +197,135 @@ async function getAccessToken(appId, appSecret) {
   return data.access_token
 }
 
-/** 创建草稿并返回 media_id（参数对应微信 draft/add 接口） */
-async function createDraft(accessToken, title, content, summary, coverImage, author, thumbMediaId, opts = {}) {
-  const articles = [{
+/** 粗略 UTF-8 字节数（用于微信 1MB 上限校验） */
+function utf8Bytes(s) {
+  let n = 0
+  for (const ch of String(s || '')) n += ch.codePointAt(0) > 0x7f ? 3 : 1
+  return n
+}
+
+/**
+ * 上传图片到微信：
+ *  - kind=cover：新增永久图片素材，返回 { media_id, url }（用于 thumb_media_id / image_info）
+ *  - kind=content：上传图文消息内图片，返回 { url }（用于正文 HTML，不占素材库限额）
+ */
+async function uploadWechatImage(accessToken, kind, filename, base64Data) {
+  if (!base64Data) throw new Error('缺少图片数据')
+  const clean = String(base64Data).replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '').replace(/\s/g, '')
+  let bytes
+  try {
+    const bin = atob(clean)
+    bytes = new Uint8Array(bin.length)
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+  } catch (_) {
+    throw new Error('图片数据格式错误')
+  }
+  const isCover = kind === 'cover'
+  const maxBytes = isCover ? 10 * 1024 * 1024 : 1024 * 1024
+  if (bytes.length > maxBytes) {
+    throw new Error(isCover ? '封面图片不能超过 10MB' : '正文图片不能超过 1MB（仅支持 jpg/png）')
+  }
+  const fn = String(filename || '').toLowerCase()
+  const mime = fn.endsWith('.png') ? 'image/png'
+    : fn.endsWith('.gif') ? 'image/gif'
+      : fn.endsWith('.bmp') ? 'image/bmp' : 'image/jpeg'
+  const form = new FormData()
+  form.append('media', new Blob([bytes], { type: mime }), filename || 'image.jpg')
+  const url = isCover
+    ? `${WECHAT_API_BASE}/cgi-bin/material/add_material?access_token=${accessToken}&type=image`
+    : `${WECHAT_API_BASE}/cgi-bin/media/uploadimg?access_token=${accessToken}`
+  const res = await fetch(url, { method: 'POST', body: form })
+  const data = await res.json()
+  if (data.errcode && data.errcode !== 0) {
+    throw new Error(`[ ${data.errcode} ] ${data.errmsg || '图片上传失败'}`)
+  }
+  return isCover ? { media_id: data.media_id, url: data.url } : { url: data.url }
+}
+
+/** 解析目标公众号凭据（预设号读库；自定义号用前端传入） */
+async function resolveAccount(body, env) {
+  const { account, appid, appsecret } = body
+  let useAppId = appid || ''
+  let useAppSecret = appsecret || ''
+  let useThumb = ''
+  let accountName = ''
+  if (account && ACCOUNT_ENV_KEYS[account]) {
+    const meta = ACCOUNT_ENV_KEYS[account]
+    const cred = await loadCredential(account, env)
+    accountName = (cred && cred.name) || meta.name
+    useAppId = env[meta.appidEnv] || (cred && cred.appid) || ''
+    useAppSecret = env[meta.secretEnv] || (cred && cred.appsecret) || ''
+    useThumb = (cred && cred.thumb_media_id) || ''
+  }
+  return { useAppId, useAppSecret, useThumb, accountName, diagEnv: !!env.SUPABASE_SERVICE_ROLE_KEY, diagFile: !!FILE_SB_KEY }
+}
+
+/** 创建草稿并返回 media_id（参数完整对应微信 draft/add 接口） */
+async function createDraft(accessToken, opts = {}) {
+  const type = opts.article_type === 'newspic' ? 'newspic' : 'news'
+  const title = String(opts.title || '').trim()
+  if (!title) throw new Error('微信标题不能为空')
+  if ([...title].length > 32) throw new Error('微信标题不能超过 32 个字')
+  const author = String(opts.author || '').trim()
+  if ([...author].length > 16) throw new Error('作者署名不能超过 16 个字')
+  const digest = opts.digest !== undefined && opts.digest !== null
+    ? String(opts.digest).trim() : String(opts.summary || '').trim()
+  if ([...digest].length > 120) throw new Error('摘要不能超过 120 个字')
+
+  const article = {
+    article_type: type,
     title,
-    author: author || '',
-    digest: opts.digest !== undefined && opts.digest !== null ? String(opts.digest).trim() : (summary || ''),
-    content,
-    thumb_media_id: thumbMediaId || '',
     need_open_comment: opts.need_open_comment ? 1 : 0,
     only_fans_can_comment: opts.need_open_comment && opts.only_fans_can_comment ? 1 : 0,
-  }]
-  const sourceUrl = String(opts.content_source_url || '').trim()
-  if (sourceUrl) articles[0].content_source_url = sourceUrl.slice(0, 1000)
+  }
+
+  if (type === 'news') {
+    if (author) article.author = author
+    if (digest) article.digest = digest
+    const content = String(opts.content || '')
+    if (!content) throw new Error('正文不能为空')
+    if ([...content].length >= 20000 || utf8Bytes(content) >= 1024 * 1024) {
+      throw new Error('正文超出微信限制（需少于 2 万字符且小于 1MB）')
+    }
+    article.content = content
+    const thumb = String(opts.thumb_media_id || '').trim()
+    if (!thumb) throw new Error('图文消息需要封面：请上传封面图片，或填写永久 thumb_media_id')
+    article.thumb_media_id = thumb
+    const sourceUrl = String(opts.content_source_url || '').trim()
+    if (sourceUrl) {
+      if (utf8Bytes(sourceUrl) > 1024) throw new Error('原文链接不能超过 1KB')
+      article.content_source_url = sourceUrl
+    }
+  } else {
+    // 图片消息：正文仅支持纯文本和部分特殊标签，首张图片即为封面
+    article.content = String(opts.content || '').trim()
+    const list = Array.isArray(opts.image_list)
+      ? opts.image_list.map((x) => String(x || '').trim()).filter(Boolean)
+      : []
+    if (!list.length || list.length > 20) throw new Error('图片消息需要 1–20 张图片（永久 media_id）')
+    article.image_info = { image_list: list.map((id) => ({ image_media_id: id })) }
+  }
+
+  // 封面裁剪：news 仅支持 2.35_1 / 1_1；newspic 另支持 16_9
+  const crops = Array.isArray(opts.crop_percent_list) ? opts.crop_percent_list.filter(Boolean) : []
+  if (crops.length) {
+    const allowed = type === 'news' ? ['2.35_1', '1_1'] : ['1_1', '16_9', '2.35_1']
+    article.cover_info = {
+      crop_percent_list: crops.map((c) => ({
+        ratio: allowed.includes(c.ratio) ? c.ratio : allowed[0],
+        x1: String(c.x1 ?? 0), y1: String(c.y1 ?? 0),
+        x2: String(c.x2 ?? 1), y2: String(c.y2 ?? 1),
+      })),
+    }
+  }
+  // 文末商品（需公众号已开通带货能力）
+  const productKey = String(opts.product_key || '').trim()
+  if (productKey) article.product_info = { footer_product_info: { product_key: productKey } }
+
   const res = await fetch(`${WECHAT_API_BASE}/cgi-bin/draft/add?access_token=${accessToken}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ articles }),
+    body: JSON.stringify({ articles: [article] }),
   })
   const data = await res.json()
   if (data.errcode && data.errcode !== 0) {
@@ -249,52 +361,53 @@ export async function onRequestPost(context) {
   try {
     const body = await context.request.json()
     const {
-      account, appid, appsecret, title, content, summary, cover_image, author,
-      digest, content_source_url, need_open_comment, only_fans_can_comment,
+      account, appid, appsecret, action, kind, filename, data,
+      title, content, summary, author, article_type, digest,
+      content_source_url, thumb_media_id, image_list, crop_percent_list, product_key,
+      need_open_comment, only_fans_can_comment,
     } = body
 
     // 解析目标公众号：预设 account → 从 Supabase 读凭据；否则用调用方直传 appid/appsecret（兼容旧用法）
-    const env = context.env || {}
-    let useAppId = appid
-    let useAppSecret = appsecret
-    let useThumb = ''
-    let accountName = ''
-    if (account && ACCOUNT_ENV_KEYS[account]) {
-      const meta = ACCOUNT_ENV_KEYS[account]
-      const cred = await loadCredential(account, env) // 凭据来自数据库（service_role）
-      accountName = (cred && cred.name) || meta.name
-      // 环境变量优先级最高（若配置了则覆盖库值）
-      useAppId = env[meta.appidEnv] || (cred && cred.appid) || ''
-      useAppSecret = env[meta.secretEnv] || (cred && cred.appsecret) || ''
-      useThumb = (cred && cred.thumb_media_id) || ''
-    }
+    const { useAppId, useAppSecret, useThumb, accountName, diagEnv, diagFile } =
+      await resolveAccount(body, context.env || {})
 
     if (!useAppId || !useAppSecret) {
-      const diagEnv = !!env.SUPABASE_SERVICE_ROLE_KEY
-      const diagFile = !!FILE_SB_KEY
       return jsonResp({ success: false, error: `缺少 AppID 或 AppSecret（读库失败：envKey=${diagEnv ? '有' : '无'} fileKey=${diagFile ? '有' : '无'}，请检查数据库凭据或服务端凭证）`, egress_ip: egressIP }, 400)
     }
+
+    // 1. 获取 access_token
+    const token = await getAccessToken(useAppId, useAppSecret)
+
+    // 2. 图片上传：封面永久素材 / 图文内图片 URL
+    if (action === 'upload_image') {
+      const uploaded = await uploadWechatImage(token, kind, filename, data)
+      return jsonResp({ success: true, ...uploaded, egress_ip: egressIP })
+    }
+
     if (!title || !content) {
       return jsonResp({ success: false, error: '缺少标题或正文', egress_ip: egressIP }, 400)
     }
 
-    // 1. Markdown → 公众号 HTML
-    const htmlContent = markdownToWechatHtml(content)
-
-    // 2. 获取 access_token
-    const token = await getAccessToken(useAppId, useAppSecret)
-
-    // 3. 创建草稿（封面素材 ID 来自数据库凭据，避免 40007 invalid media_id）
-    // 预设公众号用服务端署名；自定义公众号沿用调用方传入的 author（兼容旧用法）
-    const useAuthor = ACCOUNT_AUTHOR[account] || author || ''
+    // 3. 创建草稿（news 走 Markdown→微信 HTML；newspic 仅纯文本）
+    const isNewspic = article_type === 'newspic'
+    const finalContent = isNewspic ? content : markdownToWechatHtml(content)
     const draftOpts = {
+      title,
+      content: finalContent,
+      summary,
+      article_type: isNewspic ? 'newspic' : 'news',
+      author: author !== undefined && author !== null ? author : (ACCOUNT_AUTHOR[account] || ''),
       digest,
       content_source_url,
+      thumb_media_id: thumb_media_id || useThumb,
+      image_list,
+      crop_percent_list,
+      product_key,
       // 默认开启留言（旧客户端不传时同样生效）；仅粉丝可评论需同时开启留言
       need_open_comment: need_open_comment === undefined ? 1 : !!need_open_comment,
       only_fans_can_comment: !!only_fans_can_comment,
     }
-    const mediaId = await createDraft(token, title, htmlContent, summary, cover_image, useAuthor, useThumb, draftOpts)
+    const mediaId = await createDraft(token, draftOpts)
 
     // 4. 发布：认证号可直接群发；个人未认证号无群发权限（48001），降级为「已入草稿箱，去后台手动发布」
     let publishResult = null
