@@ -226,15 +226,33 @@ async function uploadWechatImage(accessToken, kind, filename, base64Data) {
     throw new Error(isCover ? '封面图片不能超过 10MB' : '正文图片不能超过 1MB（仅支持 jpg/png）')
   }
   const fn = String(filename || '').toLowerCase()
-  const mime = fn.endsWith('.png') ? 'image/png'
-    : fn.endsWith('.gif') ? 'image/gif'
-      : fn.endsWith('.bmp') ? 'image/bmp' : 'image/jpeg'
-  const form = new FormData()
-  form.append('media', new Blob([bytes], { type: mime }), filename || 'image.jpg')
+  const ext = fn.endsWith('.png') ? 'png'
+    : fn.endsWith('.gif') ? 'gif'
+      : fn.endsWith('.bmp') ? 'bmp' : 'jpg'
+  const mime = ext === 'png' ? 'image/png'
+    : ext === 'gif' ? 'image/gif'
+      : ext === 'bmp' ? 'image/bmp' : 'image/jpeg'
+  // EdgeOne 运行时用 FormData/Blob 转发微信 multipart 会触发 41005 media data missing；
+  // 手动拼 multipart 字节流最稳，文件名只用 ASCII+扩展名避免中文编码问题。
+  const boundary = '----WechatUpload' + Math.random().toString(36).slice(2)
+  const head = new TextEncoder().encode(
+    '--' + boundary + '\r\n' +
+    'Content-Disposition: form-data; name="media"; filename="cover.' + ext + '"\r\n' +
+    'Content-Type: ' + mime + '\r\n\r\n'
+  )
+  const tail = new TextEncoder().encode('\r\n--' + boundary + '--\r\n')
+  const body = new Uint8Array(head.length + bytes.length + tail.length)
+  body.set(head, 0)
+  body.set(bytes, head.length)
+  body.set(tail, head.length + bytes.length)
   const url = isCover
     ? `${WECHAT_API_BASE}/cgi-bin/material/add_material?access_token=${accessToken}&type=image`
     : `${WECHAT_API_BASE}/cgi-bin/media/uploadimg?access_token=${accessToken}`
-  const res = await fetch(url, { method: 'POST', body: form })
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'multipart/form-data; boundary=' + boundary },
+    body,
+  })
   const data = await res.json()
   if (data.errcode && data.errcode !== 0) {
     throw new Error(`[ ${data.errcode} ] ${data.errmsg || '图片上传失败'}`)
