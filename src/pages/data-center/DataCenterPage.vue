@@ -247,6 +247,12 @@
             </tr>
             <tr>
               <td>v4.3.0</td>
+              <td>2026-12-26</td>
+              <td><code>3b1eafbb</code></td>
+              <td><span class="version-history">历史版本（修复微信图片上传 41005：手动拼 multipart 字节流；常州小厨默认封面更换）</span></td>
+            </tr>
+            <tr>
+              <td>v4.3.0</td>
               <td>2026-12-25</td>
               <td><code>a55ac462</code></td>
               <td><span class="version-history">历史版本（公众号推送区补齐 draft/add 全参数与封面/正文图片上传）</span></td>
