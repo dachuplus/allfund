@@ -332,6 +332,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAuth } from '../../composables/useAuth'
 import {
   getArticle, createArticle, updateArticle, uploadArticleImage, checkCompliance,
+  markArticleWechatPushed,
 } from '../../api/articles'
 import { toast } from '../../composables/useToast'
 import { renderMarkdown, escapeHtml } from '../../utils/markdown'
@@ -1465,7 +1466,7 @@ async function onSave(targetStatus) {
     const wxReady = wechatAccount.value !== 'custom'
       || (wechatAppId.value.trim() && wechatAppSecret.value.trim())
     if (targetStatus === 'published' && wechatEnabled.value && wxReady) {
-      await pushToWechat()
+      await pushToWechat(result && result.id ? result.id : route.params.id)
     }
 
     router.replace(returnToList())
@@ -1642,7 +1643,7 @@ function addWechatCrop() {
 }
 
 /** 推送文章到微信公众号 — 通过 EdgeOne 函数代理调用微信 API */
-async function pushToWechat() {
+async function pushToWechat(articleId = null) {
   wechatResult.value = null
   const wxTitle = wechatTitle.value.trim() || form.value.title.trim()
   if ([...wxTitle].length > 32) {
@@ -1683,7 +1684,18 @@ async function pushToWechat() {
 
     if (data.success) {
       wechatResult.value = { success: true, message: data.message }
-      toast('已同步推送到' + (data.account_name || '公众号'), 'success')
+      const pushedName = data.account_name || '公众号'
+      toast('已同步推送到' + pushedName, 'success')
+      // 记录已推送公众号，列表页「发布于 … · 已推送到 XX」直接展示
+      // 写回失败不影响已推送成功的结果（RLS 或弱网时静默降级）
+      const pushedId = articleId || route.params.id
+      if (pushedId) {
+        try {
+          await markArticleWechatPushed(pushedId, pushedName)
+        } catch (e) {
+          console.warn('[article] 记录推送公众号失败:', e && e.message)
+        }
+      }
     } else {
       let errMsg = data.error || '公众号发布失败'
       // IP 错误时确保界面上的 IP 是精确值

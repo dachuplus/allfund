@@ -237,6 +237,10 @@
             <p v-if="a.summary" class="cp-card-summary">{{ a.summary }}</p>
             <div class="cp-card-meta">
               <span>{{ a.status === 'draft' ? '编辑于 ' : '发布于 ' }}{{ formatDateTime(a.published_at || a.updated_at) }}</span>
+              <template v-if="a.wechat_pushed_to">
+                <span class="cp-dot">·</span>
+                <span class="cp-wx-pushed">已推送到 {{ a.wechat_pushed_to }}</span>
+              </template>
               <span class="cp-dot">·</span>
               <span>{{ a.views || 0 }} 浏览</span>
               <span v-if="a.is_pinned" class="cp-pinned">置顶</span>
@@ -846,6 +850,7 @@ watch(() => route.fullPath, () => {
   flex-wrap: wrap;
 }
 .cp-dot { color: var(--text-muted); }
+.cp-wx-pushed { color: var(--brand, #1d70b8); font-weight: 600; }
 .cp-tag {
   background: #f3f2f1;
   color: var(--text-secondary);

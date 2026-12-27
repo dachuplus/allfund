@@ -275,15 +275,16 @@ export async function listArticles({ status = 'published', authorEmail = null, l
   //    单独 15s 超时：边缘已挂 12s 后，兜底再等 60s 用户体感极差，15s 总 ≤ 27s 即报错。 =====
   if (!supabase) throw new Error('未连接数据库')
 
-  const FIELDS = 'id,title,summary,status,published_at,updated_at,views,tags,cover_image,author_email,is_pinned,scheduled_at,category'
+  const FIELDS = 'id,title,summary,status,published_at,updated_at,views,tags,cover_image,author_email,is_pinned,scheduled_at,category,wechat_pushed_to'
   let q = supabase.from('articles').select(FIELDS)
   if (status) q = q.eq('status', status)
   if (authorEmail) q = q.eq('author_email', authorEmail)
   if (hasCat) q = q.eq('category', category)
   if (tag) q = q.contains('tags', [tag])
-  // 置顶文章排最前，其次按发布时间倒序
+  // 置顶文章排最前，其次按发布时间倒序；同发布时间或无发布时间（草稿）按最后编辑时间倒序
   q = q.order('is_pinned', { ascending: false })
   q = q.order('published_at', { ascending: false, nullsFirst: false })
+  q = q.order('updated_at', { ascending: false, nullsFirst: false })
   q = q.range(offset, Math.max(offset, offset + limit - 1))
   try {
     const { data, error } = await withTimeout(q, '文章列表', 15000)
@@ -301,7 +302,7 @@ export async function listArticles({ status = 'published', authorEmail = null, l
 /** 后台静默刷新：成功返回最新列表（已排序），失败静默返回 null，不弹错误 */
 async function refreshListInBackground(opts, ck) {
   try {
-    const FIELDS = 'id,title,summary,status,published_at,updated_at,views,tags,cover_image,author_email,is_pinned,scheduled_at,category'
+    const FIELDS = 'id,title,summary,status,published_at,updated_at,views,tags,cover_image,author_email,is_pinned,scheduled_at,category,wechat_pushed_to'
     let q = supabase.from('articles').select(FIELDS)
     if (opts.status) q = q.eq('status', opts.status)
     if (opts.authorEmail) q = q.eq('author_email', opts.authorEmail)
@@ -639,6 +640,22 @@ export async function deleteArticle(id) {
   if (!supabase) throw new Error('未连接数据库')
   const { error } = await supabase.from('articles').delete().eq('id', Number(id))
   if (error) throw error
+}
+
+/** 记录文章已推送到的公众号名称（RLS 兜底：仅作者可改自己的文章） */
+export async function markArticleWechatPushed(id, accountName) {
+  if (!supabase || !id || !accountName) return
+  const { error } = await withTimeout(
+    supabase
+      .from('articles')
+      .update({ wechat_pushed_to: String(accountName).slice(0, 64) })
+      .eq('id', Number(id)),
+    '记录推送公众号',
+    15000
+  )
+  if (error) throw error
+  // 让文章列表立刻绕过本机缓存与静态快照回源，返回列表即可看到新推送标记
+  markArticlesStale()
 }
 
 /** 置顶 / 取消置顶文章（管理员，RLS 兜底：has_content_permission 允许） */

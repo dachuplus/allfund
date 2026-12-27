@@ -16,7 +16,7 @@ SUPABASE_URL = os.environ.get('SUPABASE_URL') or os.environ.get('VITE_SUPABASE_U
 SUPABASE_KEY = os.environ.get('SUPABASE_ANON_KEY') or os.environ.get('VITE_SUPABASE_ANON_KEY') or 'sb_publishable_iFtMcvav774gqF28gGYQVw_QMmuS-z3'
 
 # 仅取列表页必要字段，与前端 listArticles 的 FIELDS 保持一致；content 等大字段不在此取
-FIELDS = 'id,title,summary,status,published_at,updated_at,views,tags,cover_image,author_email,is_pinned,scheduled_at,category'
+FIELDS = 'id,title,summary,status,published_at,updated_at,views,tags,cover_image,author_email,is_pinned,scheduled_at,category,wechat_pushed_to'
 
 HEADERS = {
     'apikey': SUPABASE_KEY,
@@ -37,7 +37,7 @@ def fetch_published():
         f'{SUPABASE_URL}/rest/v1/articles'
         f'?select={FIELDS}'
         f'&status=eq.published'
-        f'&order=is_pinned.desc,published_at.desc.nullslast'
+        f'&order=is_pinned.desc,published_at.desc.nullslast,updated_at.desc.nullslast'
         f'&limit=200'
     )
     last_err = None
