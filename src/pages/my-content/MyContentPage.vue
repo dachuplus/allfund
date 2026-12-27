@@ -210,6 +210,18 @@
       <router-link v-if="canManageContent" :to="isBlogMode ? '/blog/editor' : '/content/editor'" class="cp-view-tab">写文章</router-link>
     </div>
 
+    <div class="cp-searchbar">
+      <input
+        v-model="articleSearch"
+        type="search"
+        class="cp-search-input"
+        placeholder="搜索文章标题、摘要、标签或推送公众号…"
+        aria-label="搜索文章"
+      />
+      <button v-if="articleSearch" type="button" class="cp-search-clear" @click="articleSearch = ''">清空</button>
+      <span v-if="articleSearch.trim()" class="cp-search-count">找到 {{ filteredArticles.length }} / {{ articles.length }} 篇</span>
+    </div>
+
     <div v-if="loading && !articles.length" class="cp-loading">
       <div>加载中…</div>
       <div v-if="slowHint" class="cp-loading-hint">网络较慢，正在重试中…</div>
@@ -221,9 +233,12 @@
     <div v-else-if="articles.length === 0" class="cp-empty">
       {{ isOwner && view === 'mine' ? '还没有文章，点上方「写文章」开始吧。' : '暂无已发布内容。' }}
     </div>
+    <div v-else-if="filteredArticles.length === 0" class="cp-empty">
+      没有找到包含「{{ articleSearch.trim() }}」的文章。<button class="cp-search-clear" type="button" @click="articleSearch = ''">清空搜索</button>
+    </div>
 
     <ul v-else class="cp-list">
-      <li v-for="a in articles" :key="a.id" class="cp-card">
+      <li v-for="a in filteredArticles" :key="a.id" class="cp-card">
         <router-link :to="(a.category === 'blog' ? '/blog/' : '/content/') + a.id" class="cp-card-link">
           <div v-if="a.cover_image" class="cp-cover" :style="{ backgroundImage: 'url(' + a.cover_image + ')' }"></div>
           <div class="cp-card-body">
@@ -318,6 +333,19 @@ const loadError = ref('')
 const slowHint = ref(false)  // 加载超过 5s 时给出"网络较慢"提示
 let slowTimer = null
 const view = ref('published')
+// 文章列表即时搜索（本地过滤，不额外打库；空格分词按 AND 匹配标题/摘要/标签/推送公众号）
+const articleSearch = ref('')
+const filteredArticles = computed(() => {
+  const parts = articleSearch.value.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  if (!parts.length) return articles.value
+  return articles.value.filter((a) => {
+    const hay = [
+      a.title, a.summary, a.wechat_pushed_to,
+      ...(Array.isArray(a.tags) ? a.tags : []),
+    ].filter(Boolean).join(' ').toLowerCase()
+    return parts.every((p) => hay.indexOf(p) !== -1)
+  })
+})
 
 const { featureEnabled } = useFeatureFlags()
 // 博客（/blog 路由）为独立一级 Tab；娱乐（/content 路由）不再含博客分类。
@@ -488,6 +516,7 @@ watch(mathTab, (inst) => {
 function setCategory(c) {
   if (category.value === c) return
   category.value = c
+  articleSearch.value = ''
   load()
 }
 
@@ -547,6 +576,7 @@ onBeforeUnmount(() => clearTimeout(slowTimer))
 
 function setView(v) {
   view.value = v
+  articleSearch.value = ''
   load()
 }
 
@@ -768,6 +798,47 @@ watch(() => route.fullPath, () => {
 .cp-viewswitch .cp-view-tab.router-link-active {
   color: #1d70b8;
   border-bottom-color: #1d70b8;
+}
+/* 文章列表即时搜索框（gov.uk 风格：直角、无阴影） */
+.cp-searchbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: -4px 0 var(--space-md);
+}
+.cp-search-input {
+  flex: 1 1 280px;
+  min-width: 0;
+  max-width: 480px;
+  padding: 9px 12px;
+  border: 2px solid var(--border);
+  border-radius: 0;
+  background: #fff;
+  color: var(--text-primary);
+  font-size: 15px;
+  line-height: 1.4;
+  font-family: inherit;
+}
+.cp-search-input:focus {
+  outline: 3px solid #ffdd00;
+  outline-offset: 0;
+  border-color: #1d70b8;
+}
+.cp-search-clear {
+  background: transparent;
+  border: 2px solid #1d70b8;
+  border-radius: 0;
+  padding: 7px 12px;
+  color: #1d70b8;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  font-family: inherit;
+}
+.cp-search-count {
+  font-size: 13px;
+  color: var(--text-muted);
 }
 .cp-loading, .cp-empty {
   padding: 40px 0;
