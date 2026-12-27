@@ -248,6 +248,12 @@
             <tr>
               <td>v4.3.0</td>
               <td>2026-12-27</td>
+              <td><code>5ec1abcc</code></td>
+              <td><span class="version-history">历史版本（文章发布时间行显示已推送到的公众号，推送成功后写回 wechat_pushed_to）</span></td>
+            </tr>
+            <tr>
+              <td>v4.3.0</td>
+              <td>2026-12-27</td>
               <td><code>97ab7a57</code></td>
               <td><span class="version-history">历史版本（公众号推送失败显示具体错误，微信标题字数前置校验）</span></td>
             </tr>
