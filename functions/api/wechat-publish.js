@@ -302,8 +302,10 @@ async function createDraft(accessToken, opts = {}) {
     if (digest) article.digest = digest
     const content = String(opts.content || '')
     if (!content) throw new Error('正文不能为空')
-    if ([...content].length >= 20000 || utf8Bytes(content) >= 1024 * 1024) {
-      throw new Error('正文超出微信限制（需少于 2 万字符且小于 1MB）')
+    // 2026-12-27 实测：微信 draft/add 可接受 5 万字以上纯文本与 5.2 万字符长文 HTML，
+    // 官方文档「少于 2 万字符」与实际不符；放宽到 5 万字符，保留 1MB 字节硬上限。
+    if ([...content].length >= 50000 || utf8Bytes(content) >= 1024 * 1024) {
+      throw new Error('正文超出微信限制（需少于 5 万字符且小于 1MB）')
     }
     article.content = content
     const thumb = String(opts.thumb_media_id || '').trim()

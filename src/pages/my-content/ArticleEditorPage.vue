@@ -304,7 +304,7 @@
               <p v-if="wechatUploadMsg" class="ed-hint">{{ wechatUploadMsg }}</p>
             </div>
             <input ref="wechatFileInput" type="file" accept="image/jpeg,image/png,image/gif,image/bmp" style="display:none" @change="onWechatFileChange" />
-            <p class="ed-hint">常州小厨 / 常州大厨为预设公众号，凭据仅在服务端使用、不写入网页；选「自定义」可临时填其他公众号。图文正文需少于 2 万字符且小于 1MB，正文图片请用上方按钮上传；图片消息正文仅支持纯文本。若提示 IP 白名单错误，请将上方 IP 加入公众号后台「IP 白名单」后重试。原创声明与赞赏微信接口不支持，需在公众号后台草稿箱手动开启。</p>
+            <p class="ed-hint">常州小厨 / 常州大厨为预设公众号，凭据仅在服务端使用、不写入网页；选「自定义」可临时填其他公众号。图文正文需少于 5 万字符且小于 1MB，正文图片请用上方按钮上传；图片消息正文仅支持纯文本。若提示 IP 白名单错误，请将上方 IP 加入公众号后台「IP 白名单」后重试。原创声明与赞赏微信接口不支持，需在公众号后台草稿箱手动开启。</p>
           </template>
         </div>
 
