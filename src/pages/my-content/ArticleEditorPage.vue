@@ -222,7 +222,7 @@
               </div>
 
               <label class="ed-field">
-                <span class="ed-label">微信标题 title（必填，≤32 字；留空用文章标题）</span>
+                <span class="ed-label">微信标题 title（必填，≤32 字；当前 {{ [...(wechatTitle || form.title)].length }}/32，留空用文章标题）</span>
                 <input v-model="wechatTitle" class="ed-input" maxlength="32" :placeholder="form.title.slice(0, 32) || '留空则使用文章标题'" />
               </label>
               <label class="ed-field">
@@ -1644,6 +1644,13 @@ function addWechatCrop() {
 /** 推送文章到微信公众号 — 通过 EdgeOne 函数代理调用微信 API */
 async function pushToWechat() {
   wechatResult.value = null
+  const wxTitle = wechatTitle.value.trim() || form.value.title.trim()
+  if ([...wxTitle].length > 32) {
+    const msg = '微信标题不能超过 32 字（当前 ' + [...wxTitle].length + ' 字），请在推送区「微信标题」填一个简短标题'
+    wechatResult.value = { success: false, error: msg }
+    toast(msg, 'error')
+    return
+  }
   wechatPublishing.value = true
   try {
     const res = await fetch('/api/wechat-publish', {
@@ -1684,12 +1691,12 @@ async function pushToWechat() {
         detectedIp.value = data.egress_ip
       }
       wechatResult.value = { success: false, error: errMsg }
-      toast('公众号推送失败', 'error')
+      toast(errMsg, 'error')
     }
   } catch (e) {
     const msg = e.message || String(e)
     wechatResult.value = { success: false, error: msg }
-    toast('公众号推送失败：' + msg, 'error')
+    toast(msg, 'error')
   } finally {
     wechatPublishing.value = false
   }
