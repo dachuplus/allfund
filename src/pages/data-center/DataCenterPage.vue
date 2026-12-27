@@ -248,6 +248,12 @@
             <tr>
               <td>v4.3.0</td>
               <td>2026-12-27</td>
+              <td><code>15e03103</code></td>
+              <td><span class="version-history">历史版本（文章列表新增即时搜索框，按标题/摘要/标签/推送公众号过滤）</span></td>
+            </tr>
+            <tr>
+              <td>v4.3.0</td>
+              <td>2026-12-27</td>
               <td><code>5ec1abcc</code></td>
               <td><span class="version-history">历史版本（文章发布时间行显示已推送到的公众号，推送成功后写回 wechat_pushed_to）</span></td>
             </tr>
