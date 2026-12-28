@@ -33,31 +33,6 @@
           <input v-model="form.title" class="ed-input" maxlength="200" placeholder="文章标题" />
         </label>
 
-        <label class="ed-field">
-          <span class="ed-label">摘要</span>
-          <input v-model="form.summary" class="ed-input" placeholder="一句话摘要（可选）" />
-        </label>
-
-        <label class="ed-field">
-          <span class="ed-label">标签（逗号或空格分隔）</span>
-          <input v-model="form.tagsRaw" class="ed-input" placeholder="如：基金研究, 方法论" />
-        </label>
-
-        <label class="ed-field">
-          <span class="ed-label">分类</span>
-          <select v-model="form.category" class="ed-input">
-            <option v-for="opt in categoryOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-          </select>
-        </label>
-
-        <label class="ed-field">
-          <span class="ed-label">封面图 URL</span>
-          <div class="ed-cover-row">
-            <input v-model="form.cover_image" class="ed-input" placeholder="https://..." />
-            <button v-if="lastUploadedUrl" class="ed-useimg" @click="form.cover_image = lastUploadedUrl">用刚上传图片</button>
-          </div>
-        </label>
-
         <div class="ed-field">
           <span class="ed-label">正文（Markdown）*</span>
           <div class="ed-toolbar">
