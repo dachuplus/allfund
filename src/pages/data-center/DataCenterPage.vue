@@ -247,6 +247,12 @@
             </tr>
             <tr>
               <td>v4.3.0</td>
+              <td>2026-12-28</td>
+              <td><code>326d08cd</code></td>
+              <td><span class="version-history">历史版本（写文章页去掉摘要、标签、分类、封面图 URL 四个字段）</span></td>
+            </tr>
+            <tr>
+              <td>v4.3.0</td>
               <td>2026-12-27</td>
               <td><code>11be7c80</code></td>
               <td><span class="version-history">历史版本（公众号正文前置上限由 2 万字符放宽到 5 万字符，保留 1MB 上限）</span></td>
