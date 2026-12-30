@@ -1107,10 +1107,11 @@ function confirmCategoryDraft() {
   showCategoryFilter.value = false
 }
 
+/** 清空基金分类里的所有条件：一级「全部」= 不按分类过滤，不回到默认「混合型·偏股」 */
 function resetCategoryFilter() {
-  selectAllT0.value = false
-  filterT0.value = ['混合型']
-  t1ByGroup.value = { '混合型': ['混合型-偏股'] }
+  selectAllT0.value = true
+  filterT0.value = []
+  t1ByGroup.value = {}
   t1All.value = {}
 }
 
@@ -1129,7 +1130,7 @@ function leaveSelectAll() {
 
 // 更多筛选
 const showMoreFilter = ref(false)
-// 默认筛选（用户 2026-11-23 指定）：进入页面即应用，「重置」也回到这组值。
+// 默认筛选（用户 2026-11-23 指定）：仅进入页面时应用；「重置/清空」按钮均为清空全部条件，不回到这组值。
 // 定开=否 / 持有期=无限制 / 规模=大于2亿(gt2)；下方角标把这组默认视为「未主动筛选」。
 const DEFAULT_MORE_FILTERS = {
   dk: '0',
@@ -1866,22 +1867,22 @@ function toggleT1All(t0) {
   categoryDirty.value = true
 }
 
-/** 清除所有更多筛选条件（份额回到默认「主代码」） */
+/** 清空更多筛选里的所有条件（全部=不限，不回到默认筛选；页面首次打开的默认值不受影响） */
 function clearMoreFilters() {
-  filterSC.value = ['MAIN']
-  filterHolding.value = [...DEFAULT_MORE_FILTERS.holding]
+  filterSC.value = []            // 份额：全部（不限主代码）
+  filterHolding.value = []       // 持有期：全部
   filterCN.value = ''
   filterETF.value = ''
   filterLOF.value = ''
   filterFOF.value = ''
   filterZZ.value = ''
   filterAnomaly.value = ''
-  filterDK.value = DEFAULT_MORE_FILTERS.dk
+  filterDK.value = ''            // 定开：全部（不限「否」）
   filterDailyLimit.value = ''
   filterSG.value = ''
   filterScaleMin.value = ''
   filterScaleMax.value = ''
-  scalePicks.value = [...DEFAULT_MORE_FILTERS.scalePicks]
+  scalePicks.value = []          // 规模：全部（不限「大于2亿」）
   scaleCustom.value = false
   filterStockMin.value = ''
   filterStockMax.value = ''
@@ -1894,7 +1895,7 @@ function clearMoreFilters() {
   filterInvestStyle.value = []
   filterConceptTags.value = []
   filterIndustryTags.value = []
-  filterFundStatus.value = ['正常']
+  filterFundStatus.value = []    // 状态：全部（正常/新发/清盘均不限）
   tagExpanded.concept = false
   tagExpanded.industry = false
   tagSearch.concept = ''
@@ -2059,7 +2060,7 @@ const moreFilterSummary = computed(() => {
   if (filterConceptTags.value.length) out.push('概念：' + (filterConceptTags.value.length > 3 ? filterConceptTags.value.length + '个' : filterConceptTags.value.join('/')))
   if (filterIndustryTags.value.length) out.push('行业：' + (filterIndustryTags.value.length > 3 ? filterIndustryTags.value.length + '个' : filterIndustryTags.value.join('/')))
   const fs = [...filterFundStatus.value].sort().join('/')
-  out.push('状态：' + (fs || '未勾选'))
+  if (fs) out.push('状态：' + fs)  // 空数组 = 不限状态（正常/新发/清盘全部），不计入筛选条件
   return out
 })
 
@@ -2072,7 +2073,7 @@ const activeFilterSummary = computed(() => {
   if (searchText.value) out.push(`关键词：${searchText.value}`)
   // 分类：特别标出「未勾选」这种必然 0 结果的误操作态
   if (selectAllT0.value) {
-    out.push('分类：全部')
+    // 分类「全部」= 不按分类过滤，不计入生效条件
   } else if (!filterT0.value.length) {
     out.push('分类：未勾选（结果必为空）')
   } else {
@@ -2087,13 +2088,10 @@ const activeFilterSummary = computed(() => {
   return out
 })
 
-/** 一键恢复全部默认筛选并重新查询 */
+/** 一键清空全部筛选条件（不限分类/份额/持有期/规模/状态等）并重新查询 */
 function resetAllFilters() {
   searchText.value = ''
-  selectAllT0.value = false
-  filterT0.value = ['混合型']
-  t1ByGroup.value = { '混合型': ['混合型-偏股'] }
-  t1All.value = {}
+  resetCategoryFilter()
   clearMoreFilters()
   resetWeights()
   showCategoryFilter.value = false
