@@ -1130,12 +1130,12 @@ function leaveSelectAll() {
 
 // 更多筛选
 const showMoreFilter = ref(false)
-// 默认筛选（用户 2026-11-23 指定）：仅进入页面时应用；「重置/清空」按钮均为清空全部条件，不回到这组值。
-// 定开=否 / 持有期=无限制 / 规模=大于2亿(gt2)；下方角标把这组默认视为「未主动筛选」。
+// 默认筛选（用户 2026-12-30 重新指定）：仅进入页面时应用；「重置/清空」按钮均为清空全部条件，不回到这组值。
+// 份额=主代码 / 持有期=无限制 / 定开=否 / 规模=全部 / 状态=不限；分类默认「混合型·偏股」。
 const DEFAULT_MORE_FILTERS = {
   dk: '0',
   holding: [HOLDING_NO_LIMIT],
-  scalePicks: ['gt2'],
+  scalePicks: [],   // 规模：全部
 }
 // 默认「主代码」：只显示每只基金的主份额（服务端去重视图 fund_scores_main），
 // 避免 A/C/Y/后端份额并列造成「重复基金」观感。点「全部」或任一字母档即可查看其它份额。
@@ -1149,14 +1149,14 @@ const filterAnomaly = ref('')  // 异常收益标注：''全部 '1'仅看异常 
 // 基金状态（2026-12-07）：新发/正常/清盘，多选；默认只勾「正常」，避免清盘/新发污染选基列表。
 // 清盘 = f10 接口扫描确认主列表已下架；新发 = 成立未满1年且无近1年收益；其余为正常。
 const FUND_STATUS_OPTIONS = ['正常', '新发', '清盘']
-const filterFundStatus = ref(['正常'])
+const filterFundStatus = ref([])   // 状态默认不限（正常/新发/清盘全部，2026-12-30 用户指定）
 const filterCN = ref('')       // 场内：''全部 '1'是(ETF/LOF/REITs不计联接) '0'否(场外+ETF联接)
 const filterDK = ref(DEFAULT_MORE_FILTERS.dk)  // 定开：默认「否」
 const filterDailyLimit = ref('')
 const filterSG = ref('')       // 申购状态：''全部 '1'可申购 '0'暂停申购
 const filterScaleMin = ref('')  // 基金规模区间（亿元）自定义最小值
 const filterScaleMax = ref('')  // 基金规模区间（亿元）自定义最大值
-const scalePicks = ref([...DEFAULT_MORE_FILTERS.scalePicks])  // 规模预设（多选）：默认「大于2亿」(gt2)
+const scalePicks = ref([...DEFAULT_MORE_FILTERS.scalePicks])  // 规模预设（多选）：默认「全部」
 const scaleCustom = ref(false)  // 规模自定义区间开关（与预设多选互斥）
 
 // 资产配置仓位区间（%）：股票/债券/货币(现金)仓位，与规模筛选同构
@@ -1932,7 +1932,7 @@ function cancelMoreFilter() {
     filterFOF.value = moreFilterSnapshot.fof
     filterZZ.value = moreFilterSnapshot.zz
     filterAnomaly.value = moreFilterSnapshot.anom || ''
-    filterFundStatus.value = Array.isArray(moreFilterSnapshot.fs) ? [...moreFilterSnapshot.fs] : ['正常']
+    filterFundStatus.value = Array.isArray(moreFilterSnapshot.fs) ? [...moreFilterSnapshot.fs] : []
     filterCN.value = moreFilterSnapshot.cn
     filterDK.value = moreFilterSnapshot.dk
     filterDailyLimit.value = moreFilterSnapshot.dl
