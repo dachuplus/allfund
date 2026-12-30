@@ -248,6 +248,12 @@
             <tr>
               <td>v4.3.0</td>
               <td>2026-12-30</td>
+              <td><code>814840ca</code></td>
+              <td><span class="version-history">历史版本（默认筛选调整为偏股混合/主代码/无限制/定开否/规模全部/状态不限）</span></td>
+            </tr>
+            <tr>
+              <td>v4.3.0</td>
+              <td>2026-12-30</td>
               <td><code>51f86362</code></td>
               <td><span class="version-history">历史版本（清空全部筛选、基金分类重置、更多筛选重置均改为清空所有条件而非回到默认值）</span></td>
             </tr>
